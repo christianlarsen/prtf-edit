@@ -10,7 +10,7 @@
 
 ## Checklist
 
-- [ ] Compiles with `npm run compile`, and `npm run lint` shows no problems
+- [ ] Compiles with `npm run compile`, and `npm test` passes
 - [ ] `CHANGELOG.md`: a line under `## [Unreleased]`
 - [ ] `README.md` updated, if the change is visible to users
 - [ ] Tried in VS Code with **Run Extension**

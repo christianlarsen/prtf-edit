@@ -13,3 +13,4 @@ vsc-extension-quickstart.md
 scripts/**
 assets/screenshots/**
 samples/**
+out/test/**
