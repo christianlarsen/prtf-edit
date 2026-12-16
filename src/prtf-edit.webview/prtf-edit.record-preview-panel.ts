@@ -67,7 +67,7 @@ interface PageItem {
 	 * line (its literal text may continue across several). */
 	lineIndex: number;
 	/** 'field' or 'constant' — which kind of element this item came from. Used to build the
-	 * selection status line (see buildSelectionLabel) the same way dspf-edit's own preview does. */
+	 * selection status line (see buildSelectionLabel). */
 	kind: 'field' | 'constant';
 	/** A field's own name, always set. For a constant, only set when it's a bare system-keyword
 	 * invocation (DATE/TIME/PAGNBR — see isLiteralConstantValue) rather than a quoted literal: a
@@ -102,7 +102,7 @@ interface PageItem {
 	color?: string;
 	/** True for an item from the overlaid (background) record, not the one being previewed —
 	 * dimmed and non-interactive, a read-only reference layer to check against while editing the
-	 * active record (mirrors dspf-edit's own Overlay control). */
+	 * active record. */
 	overlay?: boolean;
 	/** 1-based page number, for a composed sequence long enough to spill past the configured
 	 * overflow/page length (see collectComposedPageItems) — `row` is relative to this page, not a
@@ -216,7 +216,7 @@ function itemFlags(ownIndicators: PrtfIndicator[] | undefined, attributes: PrtfA
  * numbers currently simulated "on" ("Indicators" toolbar toggle). An empty set (simulation off, or
  * an overlaid/background layer, which never reacts to the live toggle) produces a deterministic
  * resting state: unconditioned and explicitly-negated ("NOT") items show, plain positive
- * conditions don't — mathematically identical to dspf-edit's own "treat every indicator as off"
+ * conditions don't — mathematically identical to a "treat every indicator as off"
  * rule (`activeIndicators.has(n) === active` reduces to `!active` when the set is empty), so one
  * parameter covers both "not simulating" and "simulating with nothing turned on" without needing a
  * separate boolean.
@@ -677,9 +677,8 @@ function buildConstantPageItem(constant: PrtfConstant, rowOverride: number | und
 
 /**
  * One-line summary of whatever's currently selected on the page — name, size and position for a
- * field, or "1 constant selected" plus position/width for a constant (mirrors dspf-edit's own
- * preview, which shows the same line above its toolbar's action buttons). Empty when nothing's
- * selected.
+ * field, or "1 constant selected" plus position/width for a constant, shown above the toolbar's
+ * action buttons. Empty when nothing's selected.
  */
 function buildSelectionLabel(item: PageItem | undefined): string {
 	if (!item) {return '';};
@@ -944,8 +943,7 @@ export function resolveOverlayRowOffset(
  *
  * The overlaid (background) record always renders at the indicator resting state — an empty
  * `activeIndicators` set — never the live simulated one, regardless of what `activeIndicators`
- * itself is; only the active record reacts to the "Indicators" toggle. Mirrors dspf-edit's own
- * overlay behavior.
+ * itself is; only the active record reacts to the "Indicators" toggle.
  * @param activeIndicators - Currently-simulated-on indicator numbers, applied to the *active*
  *   record only.
  */
@@ -1138,7 +1136,7 @@ export class RecordPreviewPanel {
 	private sequence: SequenceEntry[] = [];
 	/** A second record shown dimmed behind the active one, as a read-only reference layer while
 	 * dragging/editing — e.g. checking a detail row doesn't collide with the header above it.
-	 * Mirrors dspf-edit's own Overlay control. Not offered while composing a sequence. Reset
+	 * Not offered while composing a sequence. Reset
 	 * (not persisted) whenever the active record changes — createOrShow/syncToLine — so a
 	 * stale overlay target from whatever record was active before doesn't silently keep applying
 	 * to the new one; same reasoning as activeIndicators' own reset. */
@@ -1174,7 +1172,7 @@ export class RecordPreviewPanel {
 	/** Which indicator numbers are currently simulated "on". Reset (not persisted) whenever the
 	 * set of relevant records changes — switching which record is previewed, or editing the
 	 * "Compose sequence" list — since the available/meaningful numbers differ per record; survives
-	 * a same-record re-render (e.g. a source edit), same as dspf-edit's own behavior. */
+	 * a same-record re-render (e.g. a source edit). */
 	private activeIndicators: Set<number> = new Set();
 	/** Bumped whenever the preview moves to a different record on its own (tree click, source
 	 * navigation) — the webview only restores its saved scroll position while this is unchanged, so
@@ -1268,7 +1266,7 @@ export class RecordPreviewPanel {
 	 * Points the preview (when open) at whatever's on `lineIndex` — called when a tree node is
 	 * selected, *not* on every source cursor move (the preview deliberately doesn't follow the
 	 * cursor around as you edit/scroll — only an explicit tree click or a click inside the preview
-	 * itself changes what it shows, matching dspf-edit's own preview). Switches the previewed
+	 * itself changes what it shows). Switches the previewed
 	 * record (re-rendering) when `lineIndex` lands in a different one than what's currently shown,
 	 * or just moves the highlight (no re-render — avoids flicker/losing scroll position) when it's
 	 * still within the currently shown record.
@@ -1412,8 +1410,8 @@ export class RecordPreviewPanel {
 				};
 				break;
 			case 'deselect':
-				// Clicking blank space on the page (not on any field/constant) clears the selection,
-				// same as dspf-edit — the client already removed the highlight class itself; this just
+				// Clicking blank space on the page (not on any field/constant) clears the selection —
+				// the client already removed the highlight class itself; this just
 				// keeps the server's own idea of the selection (used by deleteItem/editAttributes, and
 				// preserved across re-renders) in sync with it.
 				this.highlightLineIndex = undefined;
@@ -1520,7 +1518,7 @@ export class RecordPreviewPanel {
 	};
 
 	/**
-	 * Toggles "focus mode", mirroring dspf-edit's own preview: maximizes the preview's editor
+	 * Toggles "focus mode": maximizes the preview's editor
 	 * group so it fills the editing area, hiding the DDS source editor beside it. The Side Bar
 	 * (Definition tree) isn't part of the editor grid, so it stays visible throughout. Uses VS
 	 * Code's own maximize-group state rather than tracking layout ourselves — this only reflects
@@ -1605,8 +1603,7 @@ export class RecordPreviewPanel {
 
 		// Record names for the "Compose sequence" rows' own selects (built client-side — see
 		// makeSequenceRow) — there's no standalone "which record" selector in the toolbar itself;
-		// the previewed record follows the source cursor / tree selection instead, same as
-		// dspf-edit's own preview.
+		// the previewed record follows the source cursor / tree selection instead.
 		const recordNamesJson = JSON.stringify(records.map(r => r.name));
 
 		const overlayOptions = [`<option value="">(none)</option>`]
@@ -1722,7 +1719,7 @@ export class RecordPreviewPanel {
 		padding: 0;
 		margin: 0;
 	}
-	/* Like dspf-edit's own toolbar: several stacked rows, grouped by purpose — an info/Focus row, a
+	/* Several stacked rows, grouped by purpose — an info/Focus row, a
 	   "what am I looking at" selectors row, an actions row, and (only while composing) the
 	   sequence editor row. Always visible without needing position: sticky — it's a fixed-height
 	   flex item above .page-wrapper (the only thing that actually scrolls), not part of the
@@ -1811,7 +1808,7 @@ export class RecordPreviewPanel {
 	}
 	/* "Indicators" toggle's per-number buttons, on their own row (5) — tighter than a regular
 	   toolbar button since there can be many (one per indicator actually referenced in the
-	   record). Styled like an LED, dspf-edit's own convention: dimmed/off by default, lit green
+	   record). Styled like an LED: dimmed/off by default, lit green
 	   once toggled on, rather than reusing the plain blue .active look every other toolbar
 	   toggle button has. */
 	.indicator-btn {
@@ -2031,7 +2028,7 @@ export class RecordPreviewPanel {
 	.pf-item:hover {
 		background: #cce4ff;
 	}
-	/* A border around the selected field/constant, like dspf-edit's own preview selection — not a
+	/* A border around the selected field/constant — not a
 	   filled background, which would obscure the O/6 placeholder text underneath it. outline
 	   rather than border: it overlays without adding to the element's box, so it can't shift
 	   neighboring characters out of their monospace grid cells. */
@@ -2443,7 +2440,7 @@ export class RecordPreviewPanel {
 		};
 
 		// "Placing" mode: click a toolbar button, then click a point on the page to add a new item
-		// there — same interaction dspf-edit uses for its own preview. Only one kind can be armed
+		// there. Only one kind can be armed
 		// at a time; the active button toggles off on a second click, and armed one disarms the
 		// other.
 		let placingKind = null;
@@ -2478,8 +2475,7 @@ export class RecordPreviewPanel {
 			};
 			const el = e.target.closest('[data-line]');
 			if (!el) {
-				// Clicked blank space on the page — deselect whatever was highlighted, same as
-				// dspf-edit's own preview.
+				// Clicked blank space on the page — deselect whatever was highlighted.
 				applyHighlight(null);
 				vscode.postMessage({ type: 'deselect' });
 				return;

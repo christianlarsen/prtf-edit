@@ -17,7 +17,7 @@ export type PrtfElement =
 /**
  * Represents a general DDS attribute (keyword) line. Stored as raw text (e.g. "SPACEA(1)
  * UNDERLINE") rather than split into individual keyword nodes — consumers grep this for the
- * specific keyword they care about, same approach dspf-edit uses.
+ * specific keyword they care about.
  */
 export interface PrtfAttribute {
   kind: 'attribute';
@@ -50,8 +50,7 @@ export interface PrtfIndicator {
 
 /**
  * Splits a flat, group-tagged indicator array back into its OR'd AND-groups, in group order.
- * Mirrors dspf-edit's model so downstream consumers (tree labels, tooltips) agree on the same
- * grouping.
+ * Shared so downstream consumers (tree labels, tooltips) agree on the same grouping.
  * @param indicators - The element's indicators, possibly spanning several OR'd AND-groups
  */
 export function groupIndicatorsByCondition(indicators?: PrtfIndicator[]): PrtfIndicator[][] {

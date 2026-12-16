@@ -96,8 +96,8 @@ export function renameNameZone(originalLine: string, newName: string): string {
 
 /**
  * Adds a new field to a record at the given (row, col) — used by the preview's "+ Field" placing
- * mode. Chains a few prompts (name, type, size) rather than a custom form, same shape as
- * dspf-edit's own quick-add flow; then appends the new line right after the record's current last
+ * mode. Chains a few prompts (name, type, size) rather than a custom form, to keep a
+ * quick add quick; then appends the new line right after the record's current last
  * line, same as add-constant.
  * @param recordName - Record to add the field to
  * @param row - DDS line number (1-based)

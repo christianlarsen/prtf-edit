@@ -12,8 +12,8 @@ import { deletableLineRange } from '../prtf-edit.utils/prtf-edit.edit-helpers';
 
 /**
  * Rewrites a source line's Line/Position zone (columns 39-41, 42-44 — 0-based 38-40/41-43) with
- * new values, leaving everything else on the line untouched. Same column arithmetic as dspf-edit's
- * own change-position.ts — the fixed-column layout is identical in this zone for PRTF and DSPF.
+ * new values, leaving everything else on the line untouched. The fixed-column layout of this zone is the
+ * same for every DDS file type (PRTF, DSPF...).
  */
 export function buildRepositionedLine(originalLine: string, newRow: number, newCol: number): string {
 	const formattedRow = String(newRow).padStart(3, ' ');
