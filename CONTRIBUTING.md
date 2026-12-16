@@ -33,9 +33,9 @@ Thanks for helping make this project better 🙏
   npm run compile
   ```
 - Start a debug session in VS Code with **Run Extension** to test your changes.
-- Run the linter:
+- Run tests (they compile and lint first):
   ```sh
-  npm run lint
+  npm test
   ```
 
 ---
@@ -43,7 +43,7 @@ Thanks for helping make this project better 🙏
 ## Quick Checklist Before Submitting a PR
 
 - ✅ Code compiles with `npm run compile`  
-- ✅ No problems from `npm run lint`  
+- ✅ Tests run successfully with `npm test`  
 - ✅ A line for the change under `## [Unreleased]` in `CHANGELOG.md`  
 - ✅ No version bump in `package.json` (that is done when releasing)  
 - ✅ No generated files (`out/`, `node_modules/`) are committed  
