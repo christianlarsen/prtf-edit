@@ -1,0 +1,115 @@
+     A                                      SKIPB(001)
+     A          R INVHDR
+     A                                      FONT(11)
+     A            COMPANY       30A  O  1  1
+     A                                      HIGHLIGHT
+     A                                      TEXT('Company name')
+     A                                  1100'INVOICE'
+     A                                      COLOR(BLU)
+     A                                      HIGHLIGHT
+     A                                      UNDERLINE
+     A                                  1118'Page:'
+     A                                  1124PAGNBR
+     A                                      EDTCDE(Z)
+     A            CADDR         40A  O  2  1
+     A                                  2100'Invoice No.:'
+     A            INVNBR         8S 0O  2113
+     A                                      EDTCDE(Z)
+     A            CCITY         40A  O  3  1
+     A                                  3100'Date:'
+     A            INVDATE        6S 0O  3113
+     A                                      EDTWRD('  /  /  ')
+     A            CPHONE        10S 0O  4  1
+     A                                      EDTWRD('(   )   -    ')
+     A                                  4100'Due date:'
+     A            DUEDATE        0L  O  4113
+     A                                      DATFMT(*ISO)
+     A                                  5100'Printed:'
+     A                                  5113DATE(*SYS *YY)
+     A                                      EDTCDE(Y)
+     A                                  5124TIME(*SYS)
+     A                                  7  1'BILL TO'
+     A                                      HIGHLIGHT
+     A                                      UNDERLINE
+     A                                  7 70'SHIP TO'
+     A                                      HIGHLIGHT
+     A                                      UNDERLINE
+     A            CUSTNAME      30A  O  8  1
+     A            SHPNAME       30A  O  8 70
+     A            CUSTADDR      40A  O  9  1
+     A            SHPADDR       40A  O  9 70
+     A            CUSTCITY      40A  O 10  1
+     A            SHPCITY       40A  O 10 70
+     A                                 11  1'Customer No.:'
+     A            CUSTNO         6S 0O 11 15
+     A                                      EDTCDE(Z)
+     A                                 11 70'Terms:'
+     A            TERMS         15A  O 11 77
+     A N50                             12100'ORIGINAL'
+     A                                      COLOR(GRN)
+     A  50                             12100'DUPLICATE COPY'
+     A                                      COLOR(RED)
+     A                                      HIGHLIGHT
+     A          R COLHDR
+     A                                      SKIPB(14)
+     A                                      SPACEA(1)
+     A                                     1' ITEM NO. '
+     A                                      UNDERLINE
+     A                                    13' DESCRIPTION                  '
+     A                                      UNDERLINE
+     A                                    46'  QTY'
+     A                                      UNDERLINE
+     A                                    54'   UNIT PRICE'
+     A                                      UNDERLINE
+     A                                    69' DISC %'
+     A                                      UNDERLINE
+     A                                    79'    LINE AMOUNT'
+     A                                      UNDERLINE
+     A          R DETAIL
+     A                                      SPACEA(1)
+     A            ITEMNO        10A  O     1
+     A            DESCR         30A  O    13
+     A            QTY            5S 0O    46
+     A                                      EDTCDE(Z)
+     A            UNITPRICE      9S 2O    54
+     A                                      EDTCDE(J)
+     A  61        DISCOUNT       5S 2O    69
+     A                                      EDTCDE(J)
+     A                                      COLOR(RED)
+     A            LINETOTAL     11S 2O    79
+     A                                      EDTCDE(J)
+     A  62        NOTE          40A  O    13
+     A                                      SPACEB(1)
+     A                                      TEXT('Line note')
+     A                                      COLOR(BLU)
+     A          R TOTAL
+     A                                      SKIPB(56)
+     A                                      ENDPAGE
+     A                                    62'Subtotal:'
+     A            SUBTOTAL      13S 2O    79
+     A                                      EDTCDE(J)
+     A                                    62'Discount:'
+     A                                      SPACEB(1)
+     A            TOTDISC       11S 2O    79
+     A                                      EDTCDE(J)
+     A                                    62'Tax:'
+     A                                      SPACEB(1)
+     A            TAX           11S 2O    79
+     A                                      EDTCDE(J)
+     A                                    62'TOTAL DUE:'
+     A                                      SPACEB(1)
+     A                                      HIGHLIGHT
+     A                                      UNDERLINE
+     A            TOTDUE        13S 2O    79
+     A                                      EDTCDE(J *)
+     A                                      HIGHLIGHT
+     A  70                                62'PAID'
+     A                                      SPACEB(2)
+     A                                      COLOR(GRN)
+     A                                      HIGHLIGHT
+     A  71                                62'PAST DUE'
+     A                                      SPACEB(2)
+     A                                      COLOR(RED)
+     A                                      HIGHLIGHT
+     A                                     1'Thank you for your business!'
+     A                                      SPACEB(2)

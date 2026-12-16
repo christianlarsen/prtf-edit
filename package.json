@@ -1,7 +1,7 @@
 {
   "name": "prtf-edit",
   "displayName": "Printer File DDS edit",
-  "description": "Extension that helps you create and modify your printer file DDS on IBM i",
+  "description": "PRTF editor and visual designer for IBM i DDS printer files: live page-layout preview, drag-and-drop fields and constants, spacing, indicators and edit codes, inside VS Code. Small report changes without STRRLU.",
   "icon": "assets/prtf_extension_icon.png",
   "author": {
     "name": "Christian Larsen",
@@ -18,14 +18,27 @@
   },
   "homepage": "https://github.com/christianlarsen/prtf-edit#readme",
   "keywords": [
-    "rpg",
-    "ibmi",
-    "rpgle",
-    "sqlrpgle",
-    "as400",
+    "prtf",
     "dds",
-    "printer",
-    "prtf"
+    "ibmi",
+    "ibm i",
+    "as400",
+    "iseries",
+    "printer file",
+    "printer files",
+    "prtf editor",
+    "prtf designer",
+    "dds editor",
+    "report designer",
+    "report layout",
+    "rlu",
+    "strrlu",
+    "spool",
+    "spooled file",
+    "print",
+    "rpg",
+    "rpgle",
+    "sqlrpgle"
   ],
   "engines": {
     "vscode": "^1.75.0"
@@ -33,11 +46,11 @@
   "license": "MIT",
   "categories": [
     "Programming Languages",
+    "Visualization",
     "Other"
   ],
   "activationEvents": [],
   "main": "./out/extension.js",
-  "preview": true,
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -234,8 +247,8 @@
     "@types/vscode": "^1.75.0",
     "@typescript-eslint/eslint-plugin": "^8.31.1",
     "@typescript-eslint/parser": "^8.31.1",
-    "@vscode/test-cli": "^0.0.10",
-    "@vscode/test-electron": "^2.5.2",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
     "eslint": "^9.25.1",
     "mocha": "^11.7.2",
     "typescript": "^5.8.3"

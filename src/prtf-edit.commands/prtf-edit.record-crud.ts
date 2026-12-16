@@ -48,8 +48,7 @@ export async function promptForRecordName(promptText: string, existingNames: Set
 };
 
 /** Appends a new, empty record format at the end of the document — used by the "Definition"
- * view's title-bar "+" button, and by a record's own context menu (available at both levels,
- * mirroring dspf-edit). */
+ * view's title-bar "+" button, and by a record's own context menu (available at both levels). */
 export async function addRecord(): Promise<void> {
 	const document = ExtensionState.lastPrtfDocument;
 	if (!document) {return;}
