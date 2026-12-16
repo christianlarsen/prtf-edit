@@ -1,0 +1,448 @@
+/*
+	Christian Larsen, 2026
+	"PRTF structure"
+	prtf-edit.preview.css
+*/
+
+/* Page-layout preview styles. Loaded by RecordPreviewPanel.getHtml() (prtf-edit.record-preview-panel.ts). */
+* {
+	box-sizing: border-box;
+}
+html, body {
+	height: 100%;
+}
+/* A column: the toolbar's own natural height on top, .page-wrapper taking the rest — rather
+   than the old "body scrolls as a whole, toolbar stickies to the top of it" model, where the
+   record-level spacing badge (pinned to the *page's* own top-left corner) scrolled away with
+   the rest of the page and ended up sliding behind/over the toolbar. Now only .page-wrapper
+   itself scrolls, so a sticky element inside it (see .pf-record-spacing-badge) can stay pinned
+   near the top of the visible page without ever reaching the toolbar in the first place. */
+body {
+	display: flex;
+	flex-direction: column;
+	font-family: sans-serif;
+	background: #ffffff;
+	color: #000000;
+	padding: 0;
+	margin: 0;
+}
+/* Several stacked rows, grouped by purpose — an info/Focus row, a
+   "what am I looking at" selectors row, an actions row, and (only while composing) the
+   sequence editor row. Always visible without needing position: sticky — it's a fixed-height
+   flex item above .page-wrapper (the only thing that actually scrolls), not part of the
+   scrolling content itself. */
+#toolbarContainer {
+	flex-shrink: 0;
+	background: #f3f3f3;
+	border-bottom: 1px solid #ccc;
+	padding: 8px 12px;
+	z-index: 10;
+}
+/* Mirrors RLU's own "Formato de Registro AFPDS" notice — this preview can't draw a BOX/LINE/
+   PAGSEG/etc., so it says so instead of silently showing an incomplete page as if it were the
+   whole picture. Unlike RLU, the rest of the record (whatever fields/constants the preview
+   *does* understand) still renders below it. */
+#afpdsWarning {
+	background: #fff3cd;
+	color: #856404;
+	border: 1px solid #ffeeba;
+	border-radius: 3px;
+	padding: 6px 10px;
+	margin-bottom: 8px;
+	font-size: 12px;
+}
+.toolbar-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 12px;
+	row-gap: 6px;
+	font-size: 12px;
+}
+.toolbar-row:not(:last-child) {
+	margin-bottom: 6px;
+}
+.toolbar-row label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 12px;
+	color: #000000;
+}
+.toolbar-row input#zoomInput {
+	width: 4.5em;
+}
+#sizeLabel {
+	font-weight: 600;
+	color: #000000;
+}
+#selectionLabel {
+	color: #000000;
+}
+.toolbar-row select, .toolbar-row input {
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+	border-radius: 2px;
+	padding: 2px 4px;
+}
+.toolbar-row input[type=number] {
+	width: 4em;
+}
+.toolbar-row button {
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+	border-radius: 2px;
+	padding: 3px 8px;
+	font-size: 12px;
+	cursor: pointer;
+}
+.toolbar-row button.active {
+	background: #337aff;
+	color: #ffffff;
+	border-color: #337aff;
+}
+/* Without this, a disabled button (e.g. "🗑 Delete"/"🎨 Attributes" before anything's selected)
+   looks identical to an enabled one — the explicit background/color above overrides the
+   browser's own default disabled dimming, so it needs to be restated here instead. */
+.toolbar-row button:disabled {
+	background: #f3f3f3;
+	color: #999999;
+	border-color: #ddd;
+	cursor: not-allowed;
+	opacity: 0.6;
+}
+/* "Indicators" toggle's per-number buttons, on their own row (5) — tighter than a regular
+   toolbar button since there can be many (one per indicator actually referenced in the
+   record). Styled like an LED: dimmed/off by default, lit green
+   once toggled on, rather than reusing the plain blue .active look every other toolbar
+   toggle button has. */
+.indicator-btn {
+	padding: 1px 6px;
+	min-width: 1.6em;
+	text-align: center;
+	background: #eeeeee;
+	color: #aaaaaa;
+	border: 1px solid #cccccc;
+}
+.indicator-btn.active {
+	background: #22c55e;
+	color: #000000;
+	border-color: #22c55e;
+}
+#sequenceBar {
+	display: none;
+}
+#sequenceBar.visible {
+	display: flex;
+}
+.seq-row {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 12px;
+	background: #ffffff;
+	border: 1px solid #999;
+	border-radius: 2px;
+	padding: 2px 4px;
+}
+.seq-row input[type=number] {
+	width: 3.5em;
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+}
+.seq-row select {
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+}
+.seq-row button {
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+	border-radius: 2px;
+	cursor: pointer;
+	padding: 0 4px;
+}
+.seq-row label {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	white-space: nowrap;
+}
+/* The only element that actually scrolls (see the body/#toolbarContainer comments above) — a
+   plain block, deliberately *not* the flex row itself (see .pf-page-flex-row): its own height
+   is bounded to whatever fits the viewport (that's what makes it scroll at all), and a flex
+   container's align-items: stretch sizes children to *that* bounded box, not to an overflowing
+   child's full content height — sizing the badge's own gutter that way left it only as tall as
+   one screenful, so it lost its sticky footing and started scrolling away past that point. The
+   flex row lives one level deeper, in a child with a natural (unbounded) height instead. */
+.page-wrapper {
+	flex: 1;
+	min-height: 0;
+	padding: 16px;
+	overflow: auto;
+	/* Darker than the white sheet, so the page itself stands out from what's around it. */
+	background: #cfd3d9;
+}
+/* The record-level spacing badge's gutter sits beside the page, in a row exactly as tall as the
+   page itself (see .page-wrapper's own comment on why this can't be .page-wrapper directly). */
+.pf-page-flex-row {
+	display: grid;
+	/* Both columns sized to their content and packed to the left: an "auto" track would soak up
+	   the free space left over when zooming out, stretching the record's buttons with it. */
+	grid-template-columns: max-content max-content;
+	justify-content: start;
+}
+/* Second column, first row: starts exactly where the page's own left edge does (the gutter
+   beside the page occupies the first column, on the next row). */
+.pf-file-spacing-row {
+	grid-column: 2;
+	grid-row: 1;
+}
+.pf-record-spacing-gutter {
+	grid-column: 1;
+	grid-row: 2;
+}
+#pageScaleBox {
+	grid-column: 2;
+	grid-row: 2;
+	justify-self: start;
+}
+/* Just wide enough for the "S" badge — stretches to the same height as its tall sibling
+   (#pageScaleBox, by default flex align-items: stretch) purely so the badge's own sticky
+   positioning below has that whole height to stay pinned within as the page scrolls. */
+.pf-record-spacing-gutter {
+	flex-shrink: 0;
+	margin-right: 8px;
+}
+.page {
+	position: relative;
+	display: inline-block;
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+	font-family: 'Courier New', monospace;
+	font-size: 13px;
+	white-space: pre;
+	line-height: 1.35;
+	padding: 4px 0;
+}
+/* Natural size must not depend on #pageScaleBox: that box is resized to the *scaled*
+   dimensions, and a plain block #page would shrink along with it — the next scale calculation
+   would then start from the already-shrunk width, so zooming back in got stuck. */
+#page {
+	width: max-content;
+}
+.pf-page-group {
+	margin-bottom: 24px;
+}
+.pf-page-label {
+	font-family: sans-serif;
+	font-size: 11px;
+	font-weight: bold;
+	color: #666;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	margin-bottom: 4px;
+}
+/* "Ruler" toggle: a column-number header and row-number gutter, laid out as siblings of
+   .page in a small grid rather than injected into it — .page's own markup/padding never
+   changes, so the drag/measure column math (which reads .pf-line's own layout) is never at
+   risk from toggling this on or off. */
+.pf-page-grid {
+	display: grid;
+	grid-template-columns: max-content max-content;
+}
+.pf-ruler-corner, .pf-ruler-line, .pf-gutter {
+	display: none;
+}
+.pf-ruler-line {
+	font-family: 'Courier New', monospace;
+	font-size: 13px;
+	white-space: pre;
+	padding: 0 6px;
+	color: #888;
+}
+.pf-gutter {
+	flex-direction: column;
+	font-family: 'Courier New', monospace;
+	font-size: 13px;
+	line-height: 1.35;
+	white-space: pre;
+	padding: 4px 6px 4px 0;
+	text-align: right;
+	color: #888;
+	background: #f7f7f7;
+}
+#page.pf-ruler-on .pf-ruler-corner,
+#page.pf-ruler-on .pf-ruler-line {
+	display: block;
+}
+#page.pf-ruler-on .pf-gutter {
+	display: flex;
+}
+.pf-line {
+	padding: 0 6px;
+}
+.pf-item {
+	position: relative;
+	cursor: pointer;
+}
+/* At-a-glance corner marker (see PageItem.flags) — tucked inside the item's own box (not
+   hanging below it, which would collide with the line underneath given how tightly report
+   lines are packed) so it never needs its own row. Letters, not a filled badge, so it doesn't
+   obscure the O/6 placeholder text it sits on top of. */
+.pf-item[data-flags]::after {
+	display: none;
+	content: attr(data-flags);
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	font-family: sans-serif;
+	font-size: 10px;
+	font-weight: bold;
+	line-height: 1;
+	color: #337aff;
+	pointer-events: none;
+}
+/* Hover-only by default; the Configuration panel's "always show" option adds .pf-marker-always. */
+.pf-item[data-flags]:hover::after,
+#page.pf-marker-always .pf-item[data-flags]::after {
+	display: block;
+}
+.pf-underline {
+	text-decoration: underline;
+}
+.pf-bold {
+	font-weight: bold;
+}
+.pf-overlay {
+	/* Distinct on three independent cues (color, dimness, slant), not opacity alone — a plain
+	   (non-bold) active item at full black is otherwise close enough to a dimmed overlay item
+	   to be mistaken for one, while a bold active item's extra weight already stood apart. An
+	   inline COLOR-keyword style on the item itself still overrides the color set here (higher
+	   specificity), but the italic + opacity cues still apply regardless. */
+	color: #999999;
+	opacity: 0.6;
+	font-style: italic;
+	cursor: default;
+	pointer-events: none;
+}
+.pf-item:hover {
+	background: #cce4ff;
+}
+/* A border around the selected field/constant — not a
+   filled background, which would obscure the O/6 placeholder text underneath it. outline
+   rather than border: it overlays without adding to the element's box, so it can't shift
+   neighboring characters out of their monospace grid cells. */
+.pf-item.pf-highlight {
+	outline: 2px solid #337aff;
+	outline-offset: -1px;
+}
+/* The selection square turns green instead of blue when what's selected shares its cell with
+   other items (see pf-stacked) — a reminder that this square doesn't own the whole cell, and
+   clicking it again cycles to whichever else is stacked there rather than just reselecting it. */
+.pf-item.pf-highlight.pf-stacked {
+	outline-color: #2e7d32;
+}
+/* Two or more fields/constants sharing the same Line/Position (typically each conditioned on a
+   different indicator, so only one ever actually prints) — see buildStackGrid. Only the
+   top-of-stack one is ever visible/clickable here (there's no way to draw more than one
+   character per cell), so this dashed outline is the only hint the rest exist at all; the title
+   tooltip names them, and clicking again cycles to the next one. Dashed rather than
+   .pf-highlight's solid outline so the two read as distinct cues if the stacked item also
+   happens to be the current selection. */
+.pf-item.pf-stacked:hover {
+	outline: 1px dashed #b36b00;
+	outline-offset: -1px;
+}
+.pf-ghost {
+	position: fixed;
+	background: rgba(51, 122, 255, 0.25);
+	border: 1px dashed #337aff;
+	pointer-events: none;
+	z-index: 1000;
+	will-change: transform;
+}
+/* Spacing toggle-look buttons — the selected item's own SKIPB/SPACEB/SPACEA/SKIPA (on their own
+   row right under Indicators), plus the record/file-level badges below, which live outside any
+   .toolbar-row (one pinned to the page corner, the other still in a toolbar row but styled the
+   same way regardless) — self-contained rather than relying on .toolbar-row button/button.active,
+   so the same look works in both places. Lit blue via .active — for the selected item's own row
+   that means "this keyword's indicator condition is currently satisfied"; for the record/file
+   badges (always .active when shown at all) it just means "this scope has spacing set". */
+.spacing-item-btn {
+	padding: 1px 6px;
+	font-family: 'Courier New', monospace;
+	font-size: 12px;
+	background: #ffffff;
+	color: #000000;
+	border: 1px solid #999;
+	border-radius: 2px;
+	cursor: pointer;
+}
+.spacing-item-btn.active {
+	background: #337aff;
+	color: #ffffff;
+	border-color: #337aff;
+}
+/* The current record's own spacing badge — counterpart of a field/constant's own corner
+   marker, just at page scale and clickable (a record isn't one grid cell, so it has no natural
+   in-page spot the way a field/constant does). Sticky, not the page's own top-left corner:
+   pinned near the top of .page-wrapper's visible scroll area (its own gutter is tall enough —
+   see .pf-record-spacing-gutter — to give it room to travel) rather than the page's own row 1,
+   which would otherwise scroll out of view — and behind the toolbar — the moment you scroll
+   down to a field further down a tall page. */
+.pf-record-spacing-badge {
+	position: sticky;
+	top: 8px;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 4px;
+}
+.pf-record-spacing-badge .spacing-item-btn {
+	text-align: left;
+	white-space: nowrap;
+}
+/* Names the level a group of keyword buttons belongs to (File/Record/Field/Constant keywords),
+   the same split RLU's own keyword screens use. */
+.pf-scope-label {
+	font-family: sans-serif;
+	font-size: 11px;
+	color: #333333;
+	white-space: nowrap;
+}
+.pf-file-spacing-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+.pf-gutter-sep {
+	width: 100%;
+	margin: 2px 0;
+	border: none;
+	border-top: 1px solid #999;
+}
+#spacingList {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+/* Vertical bar between a selected item's spacing buttons and its other attributes. */
+.spacing-row-sep {
+	display: inline-block;
+	width: 1px;
+	height: 16px;
+	margin: 0 2px;
+	vertical-align: middle;
+	background: #999;
+}
