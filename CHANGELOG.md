@@ -3,6 +3,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+- No longer marked as **Preview** on the Marketplace: the extension is ready for everyday use. A clearer Marketplace description, and more keywords to find it by (`printer file`, `report designer`, `strrlu`, ...).
+- README: why PRTF-edit (STRRLU is withdrawn in IBM i 7.6), the features grouped by area, and a screenshot.
+
 ## [0.5.3] - 2026-09-23
 
 ### Fixed
