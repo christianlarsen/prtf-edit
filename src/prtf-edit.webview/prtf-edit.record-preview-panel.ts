@@ -1180,6 +1180,9 @@ export class RecordPreviewPanel {
 	 * keeps you where you were on the page. */
 	private scrollEpoch = 0;
 	private disposables: vscode.Disposable[] = [];
+	/** Set once the page says it's ready (see 'ready' in onDidReceiveMessage): a render sent
+	 * before that would be lost. */
+	private webviewReady = false;
 
 	public static createOrShow(recordName: string, elements: PrtfElement[]): void {
 		if (RecordPreviewPanel.current) {
@@ -1203,7 +1206,11 @@ export class RecordPreviewPanel {
 			'prtfRecordPreview',
 			'PRTF Preview',
 			vscode.ViewColumn.Beside,
-			{ enableScripts: true, retainContextWhenHidden: true }
+			{
+				enableScripts: true,
+				retainContextWhenHidden: true,
+				localResourceRoots: [vscode.Uri.joinPath(ExtensionState.context.extensionUri, 'media')]
+			}
 		);
 
 		RecordPreviewPanel.current = new RecordPreviewPanel(panel, recordName, elements);
@@ -1304,11 +1311,17 @@ export class RecordPreviewPanel {
 		this.panel.webview.onDidReceiveMessage(message => this.onDidReceiveMessage(message), null, this.disposables);
 		this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
 
+		this.panel.webview.html = this.getHtml();
 		this.render();
 	};
 
 	private async onDidReceiveMessage(message: any): Promise<void> {
 		switch (message.type) {
+			case 'ready':
+				// The page has loaded media/preview.js: from now on every change reaches it
+				this.webviewReady = true;
+				this.render();
+				break;
 			case 'toggleFocusMode':
 				await this.toggleFocusMode();
 				break;
@@ -1561,6 +1574,8 @@ export class RecordPreviewPanel {
 		this.panel.webview.postMessage({ type: 'highlightLine', lineIndex: lineIndex ?? null, label: buildSelectionLabel(item) });
 	};
 
+	/** Sends the page what it shows now (see buildRenderMessage). Until the page has said it's
+	 * ready, there's no one to send it to: it asks for its first render itself. */
 	private render(): void {
 		const records = this.elements.filter((e): e is PrtfRecord => e.kind === 'record');
 		if (!records.some(r => r.name === this.recordName) && records.length > 0) {
@@ -1568,13 +1583,15 @@ export class RecordPreviewPanel {
 		};
 
 		const composing = this.sequence.length > 0;
-		const items = this.collectCurrentItems();
-
 		this.panel.title = composing ? 'Preview: (composed)' : `Preview: ${this.recordName || '(no records)'}`;
-		this.panel.webview.html = this.getHtml(records, items);
+		if (!this.webviewReady) {return;};
+		this.panel.webview.postMessage(this.buildRenderMessage(records, this.collectCurrentItems()));
 	};
 
-	private getHtml(records: PrtfRecord[], items: PageItem[]): string {
+	/** Everything the page shows for the current state (record, overlay, sequence, indicators,
+	 * selection, toolbar), as the 'render' message media/preview.js applies — see applyRender
+	 * there. The page grid itself is built here, as HTML, and the script only puts it in place. */
+	private buildRenderMessage(records: PrtfRecord[], items: PageItem[]): object {
 		const composing = this.sequence.length > 0;
 		const liveIndicators = this.indicatorsEnabled ? this.activeIndicators : new Set<number>();
 
@@ -1601,17 +1618,6 @@ export class RecordPreviewPanel {
 		const fileElement = !composing ? this.elements.find((el): el is PrtfFile => el.kind === 'file') : undefined;
 		const fileSpacingEntries = fileElement && getKeywordVisibility('file') ? readSpacingEntries(fileElement.attributes, FILE_SPACING_KEYWORDS, liveIndicators) : [];
 
-		// Record names for the "Compose sequence" rows' own selects (built client-side — see
-		// makeSequenceRow) — there's no standalone "which record" selector in the toolbar itself;
-		// the previewed record follows the source cursor / tree selection instead.
-		const recordNamesJson = JSON.stringify(records.map(r => r.name));
-
-		const overlayOptions = [`<option value="">(none)</option>`]
-			.concat(records
-				.filter(r => r.name !== this.recordName)
-				.map(r => `<option value="${escapeHtml(r.name)}" ${r.name === this.overlayRecordName ? 'selected' : ''}>${escapeHtml(r.name)}</option>`))
-			.join('');
-
 		// "Indicators" toggle: which record(s) to scan for available indicator numbers — just the
 		// one being previewed normally, or every record named in the composed sequence while
 		// composing (several may be shown at once there).
@@ -1627,16 +1633,10 @@ export class RecordPreviewPanel {
 			this.indicatorsEnabled = false;
 			this.activeIndicators = new Set();
 		};
-		const indicatorButtonsHtml = this.indicatorsEnabled
-			? availableIndicatorNumbers.map(n =>
-				`<button type="button" class="indicator-btn${this.activeIndicators.has(n) ? ' active' : ''}" data-indicator="${n}">${n}</button>`
-			).join('')
-			: '';
-
 		// Ruler ("📏 Ruler" toggle): a column-number header (every 5 columns) and a row-number
 		// gutter, both outside `.page` itself (a sibling in the same CSS grid) so toggling them
 		// never touches `.page`'s own markup/padding — and with it, never risks the drag/measure
-		// column math that already had to be hard-won correct once (see measure() below).
+		// column math that already had to be hard-won correct once (see measure() in media/preview.js).
 		const rulerLineHtml = escapeHtml(buildColumnRuler(this.cols));
 		const gutterDigits = String(this.rows).length;
 		const gutterCellsHtml = Array.from({ length: this.rows }, (_, i) =>
@@ -1693,502 +1693,101 @@ export class RecordPreviewPanel {
 			? `<div class="pf-record-spacing-badge"><span class="pf-scope-label">Record keywords</span>${recordButtonsHtml}</div>`
 			: '';
 
+		return {
+			type: 'render',
+			afpdsKeywords: unsupportedAfpdsKeywords,
+			rows: this.rows,
+			cols: this.cols,
+			overflowLine: this.overflowLine,
+			focusModeActive: this.focusModeActive,
+			showRuler: this.showRuler,
+			fitToScreen: this.fitToScreen,
+			zoomActive: this.zoomActive,
+			zoomPercent: this.zoomPercent,
+			markerAlwaysVisible: getSpacingMarkerAlwaysVisible(),
+			showFieldKeywords: getKeywordVisibility('field'),
+			// The "Compose sequence" rows' own selects, and the overlay picker — there's no
+			// standalone "which record" selector in the toolbar itself; the previewed record
+			// follows the source cursor / tree selection instead.
+			recordNames: records.map(r => r.name),
+			recordName: this.recordName,
+			overlayRecordName: this.overlayRecordName ?? null,
+			overlayRepeat: this.overlayRepeat,
+			overlayStartRow: overlayStartRow(items, this.overlayRecordName) ?? null,
+			// "Indicators" is only offered once the record (or the composed sequence) has some
+			indicatorNumbers: availableIndicatorNumbers,
+			indicatorsEnabled: this.indicatorsEnabled,
+			activeIndicators: [...this.activeIndicators],
+			sequence: this.sequence,
+			highlightLineIndex: this.highlightLineIndex ?? null,
+			selectionLabel: initialSelectionLabel,
+			fileRowHtml,
+			recordBadgeHtml,
+			pagesHtml,
+			// The page goes back to the top only when this changes (another record, or composing)
+			scrollScope: `${this.scrollEpoch}${composing ? ' (composed)' : ''}`
+		};
+	};
+
+	/** The page, set once when the panel opens: the toolbar and the places the 'render' messages
+	 * fill in (see buildRenderMessage), with the styles and script from media/. */
+	private getHtml(): string {
+		const media = (name: string) =>
+			this.panel.webview.asWebviewUri(vscode.Uri.joinPath(ExtensionState.context.extensionUri, 'media', name));
 		return /* html */ `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<style>
-	* {
-		box-sizing: border-box;
-	}
-	html, body {
-		height: 100%;
-	}
-	/* A column: the toolbar's own natural height on top, .page-wrapper taking the rest — rather
-	   than the old "body scrolls as a whole, toolbar stickies to the top of it" model, where the
-	   record-level spacing badge (pinned to the *page's* own top-left corner) scrolled away with
-	   the rest of the page and ended up sliding behind/over the toolbar. Now only .page-wrapper
-	   itself scrolls, so a sticky element inside it (see .pf-record-spacing-badge) can stay pinned
-	   near the top of the visible page without ever reaching the toolbar in the first place. */
-	body {
-		display: flex;
-		flex-direction: column;
-		font-family: sans-serif;
-		background: #ffffff;
-		color: #000000;
-		padding: 0;
-		margin: 0;
-	}
-	/* Several stacked rows, grouped by purpose — an info/Focus row, a
-	   "what am I looking at" selectors row, an actions row, and (only while composing) the
-	   sequence editor row. Always visible without needing position: sticky — it's a fixed-height
-	   flex item above .page-wrapper (the only thing that actually scrolls), not part of the
-	   scrolling content itself. */
-	#toolbarContainer {
-		flex-shrink: 0;
-		background: #f3f3f3;
-		border-bottom: 1px solid #ccc;
-		padding: 8px 12px;
-		z-index: 10;
-	}
-	/* Mirrors RLU's own "Formato de Registro AFPDS" notice — this preview can't draw a BOX/LINE/
-	   PAGSEG/etc., so it says so instead of silently showing an incomplete page as if it were the
-	   whole picture. Unlike RLU, the rest of the record (whatever fields/constants the preview
-	   *does* understand) still renders below it. */
-	#afpdsWarning {
-		background: #fff3cd;
-		color: #856404;
-		border: 1px solid #ffeeba;
-		border-radius: 3px;
-		padding: 6px 10px;
-		margin-bottom: 8px;
-		font-size: 12px;
-	}
-	.toolbar-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		column-gap: 12px;
-		row-gap: 6px;
-		font-size: 12px;
-	}
-	.toolbar-row:not(:last-child) {
-		margin-bottom: 6px;
-	}
-	.toolbar-row label {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		font-size: 12px;
-		color: #000000;
-	}
-	.toolbar-row input#zoomInput {
-		width: 4.5em;
-	}
-	#sizeLabel {
-		font-weight: 600;
-		color: #000000;
-	}
-	#selectionLabel {
-		color: #000000;
-	}
-	.toolbar-row select, .toolbar-row input {
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-		border-radius: 2px;
-		padding: 2px 4px;
-	}
-	.toolbar-row input[type=number] {
-		width: 4em;
-	}
-	.toolbar-row button {
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-		border-radius: 2px;
-		padding: 3px 8px;
-		font-size: 12px;
-		cursor: pointer;
-	}
-	.toolbar-row button.active {
-		background: #337aff;
-		color: #ffffff;
-		border-color: #337aff;
-	}
-	/* Without this, a disabled button (e.g. "🗑 Delete"/"🎨 Attributes" before anything's selected)
-	   looks identical to an enabled one — the explicit background/color above overrides the
-	   browser's own default disabled dimming, so it needs to be restated here instead. */
-	.toolbar-row button:disabled {
-		background: #f3f3f3;
-		color: #999999;
-		border-color: #ddd;
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
-	/* "Indicators" toggle's per-number buttons, on their own row (5) — tighter than a regular
-	   toolbar button since there can be many (one per indicator actually referenced in the
-	   record). Styled like an LED: dimmed/off by default, lit green
-	   once toggled on, rather than reusing the plain blue .active look every other toolbar
-	   toggle button has. */
-	.indicator-btn {
-		padding: 1px 6px;
-		min-width: 1.6em;
-		text-align: center;
-		background: #eeeeee;
-		color: #aaaaaa;
-		border: 1px solid #cccccc;
-	}
-	.indicator-btn.active {
-		background: #22c55e;
-		color: #000000;
-		border-color: #22c55e;
-	}
-	#sequenceBar {
-		display: none;
-	}
-	#sequenceBar.visible {
-		display: flex;
-	}
-	.seq-row {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		font-size: 12px;
-		background: #ffffff;
-		border: 1px solid #999;
-		border-radius: 2px;
-		padding: 2px 4px;
-	}
-	.seq-row input[type=number] {
-		width: 3.5em;
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-	}
-	.seq-row select {
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-	}
-	.seq-row button {
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-		border-radius: 2px;
-		cursor: pointer;
-		padding: 0 4px;
-	}
-	.seq-row label {
-		display: inline-flex;
-		align-items: center;
-		gap: 2px;
-		white-space: nowrap;
-	}
-	/* The only element that actually scrolls (see the body/#toolbarContainer comments above) — a
-	   plain block, deliberately *not* the flex row itself (see .pf-page-flex-row): its own height
-	   is bounded to whatever fits the viewport (that's what makes it scroll at all), and a flex
-	   container's align-items: stretch sizes children to *that* bounded box, not to an overflowing
-	   child's full content height — sizing the badge's own gutter that way left it only as tall as
-	   one screenful, so it lost its sticky footing and started scrolling away past that point. The
-	   flex row lives one level deeper, in a child with a natural (unbounded) height instead. */
-	.page-wrapper {
-		flex: 1;
-		min-height: 0;
-		padding: 16px;
-		overflow: auto;
-		/* Darker than the white sheet, so the page itself stands out from what's around it. */
-		background: #cfd3d9;
-	}
-	/* The record-level spacing badge's gutter sits beside the page, in a row exactly as tall as the
-	   page itself (see .page-wrapper's own comment on why this can't be .page-wrapper directly). */
-	.pf-page-flex-row {
-		display: grid;
-		/* Both columns sized to their content and packed to the left: an "auto" track would soak up
-		   the free space left over when zooming out, stretching the record's buttons with it. */
-		grid-template-columns: max-content max-content;
-		justify-content: start;
-	}
-	/* Second column, first row: starts exactly where the page's own left edge does (the gutter
-	   beside the page occupies the first column, on the next row). */
-	.pf-file-spacing-row {
-		grid-column: 2;
-		grid-row: 1;
-	}
-	.pf-record-spacing-gutter {
-		grid-column: 1;
-		grid-row: 2;
-	}
-	#pageScaleBox {
-		grid-column: 2;
-		grid-row: 2;
-		justify-self: start;
-	}
-	/* Just wide enough for the "S" badge — stretches to the same height as its tall sibling
-	   (#pageScaleBox, by default flex align-items: stretch) purely so the badge's own sticky
-	   positioning below has that whole height to stay pinned within as the page scrolls. */
-	.pf-record-spacing-gutter {
-		flex-shrink: 0;
-		margin-right: 8px;
-	}
-	.page {
-		position: relative;
-		display: inline-block;
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-		font-family: 'Courier New', monospace;
-		font-size: 13px;
-		white-space: pre;
-		line-height: 1.35;
-		padding: 4px 0;
-	}
-	/* Natural size must not depend on #pageScaleBox: that box is resized to the *scaled*
-	   dimensions, and a plain block #page would shrink along with it — the next scale calculation
-	   would then start from the already-shrunk width, so zooming back in got stuck. */
-	#page {
-		width: max-content;
-	}
-	.pf-page-group {
-		margin-bottom: 24px;
-	}
-	.pf-page-label {
-		font-family: sans-serif;
-		font-size: 11px;
-		font-weight: bold;
-		color: #666;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		margin-bottom: 4px;
-	}
-	/* "Ruler" toggle: a column-number header and row-number gutter, laid out as siblings of
-	   .page in a small grid rather than injected into it — .page's own markup/padding never
-	   changes, so the drag/measure column math (which reads .pf-line's own layout) is never at
-	   risk from toggling this on or off. */
-	.pf-page-grid {
-		display: grid;
-		grid-template-columns: max-content max-content;
-	}
-	.pf-ruler-corner, .pf-ruler-line, .pf-gutter {
-		display: none;
-	}
-	.pf-ruler-line {
-		font-family: 'Courier New', monospace;
-		font-size: 13px;
-		white-space: pre;
-		padding: 0 6px;
-		color: #888;
-	}
-	.pf-gutter {
-		flex-direction: column;
-		font-family: 'Courier New', monospace;
-		font-size: 13px;
-		line-height: 1.35;
-		white-space: pre;
-		padding: 4px 6px 4px 0;
-		text-align: right;
-		color: #888;
-		background: #f7f7f7;
-	}
-	#page.pf-ruler-on .pf-ruler-corner,
-	#page.pf-ruler-on .pf-ruler-line {
-		display: block;
-	}
-	#page.pf-ruler-on .pf-gutter {
-		display: flex;
-	}
-	.pf-line {
-		padding: 0 6px;
-	}
-	.pf-item {
-		position: relative;
-		cursor: pointer;
-	}
-	/* At-a-glance corner marker (see PageItem.flags) — tucked inside the item's own box (not
-	   hanging below it, which would collide with the line underneath given how tightly report
-	   lines are packed) so it never needs its own row. Letters, not a filled badge, so it doesn't
-	   obscure the O/6 placeholder text it sits on top of. */
-	.pf-item[data-flags]::after {
-		display: none;
-		content: attr(data-flags);
-		position: absolute;
-		right: 0;
-		bottom: 0;
-		font-family: sans-serif;
-		font-size: 10px;
-		font-weight: bold;
-		line-height: 1;
-		color: #337aff;
-		pointer-events: none;
-	}
-	/* Hover-only by default; the Configuration panel's "always show" option adds .pf-marker-always. */
-	.pf-item[data-flags]:hover::after,
-	#page.pf-marker-always .pf-item[data-flags]::after {
-		display: block;
-	}
-	.pf-underline {
-		text-decoration: underline;
-	}
-	.pf-bold {
-		font-weight: bold;
-	}
-	.pf-overlay {
-		/* Distinct on three independent cues (color, dimness, slant), not opacity alone — a plain
-		   (non-bold) active item at full black is otherwise close enough to a dimmed overlay item
-		   to be mistaken for one, while a bold active item's extra weight already stood apart. An
-		   inline COLOR-keyword style on the item itself still overrides the color set here (higher
-		   specificity), but the italic + opacity cues still apply regardless. */
-		color: #999999;
-		opacity: 0.6;
-		font-style: italic;
-		cursor: default;
-		pointer-events: none;
-	}
-	.pf-item:hover {
-		background: #cce4ff;
-	}
-	/* A border around the selected field/constant — not a
-	   filled background, which would obscure the O/6 placeholder text underneath it. outline
-	   rather than border: it overlays without adding to the element's box, so it can't shift
-	   neighboring characters out of their monospace grid cells. */
-	.pf-item.pf-highlight {
-		outline: 2px solid #337aff;
-		outline-offset: -1px;
-	}
-	/* The selection square turns green instead of blue when what's selected shares its cell with
-	   other items (see pf-stacked) — a reminder that this square doesn't own the whole cell, and
-	   clicking it again cycles to whichever else is stacked there rather than just reselecting it. */
-	.pf-item.pf-highlight.pf-stacked {
-		outline-color: #2e7d32;
-	}
-	/* Two or more fields/constants sharing the same Line/Position (typically each conditioned on a
-	   different indicator, so only one ever actually prints) — see buildStackGrid. Only the
-	   top-of-stack one is ever visible/clickable here (there's no way to draw more than one
-	   character per cell), so this dashed outline is the only hint the rest exist at all; the title
-	   tooltip names them, and clicking again cycles to the next one. Dashed rather than
-	   .pf-highlight's solid outline so the two read as distinct cues if the stacked item also
-	   happens to be the current selection. */
-	.pf-item.pf-stacked:hover {
-		outline: 1px dashed #b36b00;
-		outline-offset: -1px;
-	}
-	.pf-ghost {
-		position: fixed;
-		background: rgba(51, 122, 255, 0.25);
-		border: 1px dashed #337aff;
-		pointer-events: none;
-		z-index: 1000;
-		will-change: transform;
-	}
-	/* Spacing toggle-look buttons — the selected item's own SKIPB/SPACEB/SPACEA/SKIPA (on their own
-	   row right under Indicators), plus the record/file-level badges below, which live outside any
-	   .toolbar-row (one pinned to the page corner, the other still in a toolbar row but styled the
-	   same way regardless) — self-contained rather than relying on .toolbar-row button/button.active,
-	   so the same look works in both places. Lit blue via .active — for the selected item's own row
-	   that means "this keyword's indicator condition is currently satisfied"; for the record/file
-	   badges (always .active when shown at all) it just means "this scope has spacing set". */
-	.spacing-item-btn {
-		padding: 1px 6px;
-		font-family: 'Courier New', monospace;
-		font-size: 12px;
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #999;
-		border-radius: 2px;
-		cursor: pointer;
-	}
-	.spacing-item-btn.active {
-		background: #337aff;
-		color: #ffffff;
-		border-color: #337aff;
-	}
-	/* The current record's own spacing badge — counterpart of a field/constant's own corner
-	   marker, just at page scale and clickable (a record isn't one grid cell, so it has no natural
-	   in-page spot the way a field/constant does). Sticky, not the page's own top-left corner:
-	   pinned near the top of .page-wrapper's visible scroll area (its own gutter is tall enough —
-	   see .pf-record-spacing-gutter — to give it room to travel) rather than the page's own row 1,
-	   which would otherwise scroll out of view — and behind the toolbar — the moment you scroll
-	   down to a field further down a tall page. */
-	.pf-record-spacing-badge {
-		position: sticky;
-		top: 8px;
-		z-index: 10;
-		display: flex;
-		flex-direction: column;
-		align-items: stretch;
-		gap: 4px;
-	}
-	.pf-record-spacing-badge .spacing-item-btn {
-		text-align: left;
-		white-space: nowrap;
-	}
-	/* Names the level a group of keyword buttons belongs to (File/Record/Field/Constant keywords),
-	   the same split RLU's own keyword screens use. */
-	.pf-scope-label {
-		font-family: sans-serif;
-		font-size: 11px;
-		color: #333333;
-		white-space: nowrap;
-	}
-	.pf-file-spacing-row {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 6px;
-		margin-bottom: 8px;
-	}
-	.pf-gutter-sep {
-		width: 100%;
-		margin: 2px 0;
-		border: none;
-		border-top: 1px solid #999;
-	}
-	#spacingList {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-	}
-	/* Vertical bar between a selected item's spacing buttons and its other attributes. */
-	.spacing-row-sep {
-		display: inline-block;
-		width: 1px;
-		height: 16px;
-		margin: 0 2px;
-		vertical-align: middle;
-		background: #999;
-	}
-</style>
+<link rel="stylesheet" href="${media('preview.css')}">
 </head>
 <body>
 	<div id="toolbarContainer">
-		${unsupportedAfpdsKeywords.length > 0 ? `<div id="afpdsWarning" title="Not drawn by this preview — check the source for what these actually produce">⚠️ This record uses AFPDS keyword(s) not supported by the preview yet: ${escapeHtml(unsupportedAfpdsKeywords.join(', '))}. What's shown below may be incomplete.</div>` : ''}
+		<div id="afpdsWarning" style="display:none" title="Not drawn by this preview — check the source for what these actually produce"></div>
 		<div id="toolbarRow1" class="toolbar-row">
-			<button id="focusModeBtn" class="${this.focusModeActive ? 'active' : ''}" title="Hide the source code editor to focus on the preview (tree view stays visible)">${this.focusModeActive ? '🗗 Show code' : '🗖 Focus'}</button>
-			<button id="fitScreenBtn" class="${this.fitToScreen ? 'active' : ''}" title="Scale the whole page to fit the visible area, so nothing is hidden below the fold">🔍 Fit to Screen</button>
-			<label title="Zoom the page (5%–200%, in steps of 5). Turns Fit to Screen off.">🔎 Zoom<input id="zoomInput" type="number" min="5" max="200" step="5" value="${this.zoomPercent}">%</label>
-			<button id="configBtn" ${this.focusModeActive ? 'disabled' : ''} title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
+			<button id="focusModeBtn" title="Hide the source code editor to focus on the preview (tree view stays visible)">🗖 Focus</button>
+			<button id="fitScreenBtn" title="Scale the whole page to fit the visible area, so nothing is hidden below the fold">🔍 Fit to Screen</button>
+			<label title="Zoom the page (5%–200%, in steps of 5). Turns Fit to Screen off.">🔎 Zoom<input id="zoomInput" type="number" min="5" max="200" step="5" value="100">%</label>
+			<button id="configBtn" title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
 		</div>
 		<div id="toolbarRow2" class="toolbar-row">
 			<span id="sizeLabel">Size:</span>
 			<label>Rows
-				<input id="rows" type="number" min="1" max="255" value="${this.rows}">
+				<input id="rows" type="number" min="1" max="255">
 			</label>
 			<label>Cols
-				<input id="cols" type="number" min="1" max="255" value="${this.cols}">
+				<input id="cols" type="number" min="1" max="255">
 			</label>
 			<label id="overflowLabel" title="OVRFLW/page length — when composed content would go past this line, it rolls onto a new page instead">Overflow
-				<input id="overflow" type="number" min="1" max="255" value="${this.overflowLine}">
+				<input id="overflow" type="number" min="1" max="255">
 			</label>
 			<label id="overlayLabel" title="Show another record dimmed behind this one, as a read-only reference — e.g. to check a detail row doesn't collide with the header above it">Overlay
-				<select id="overlaySelect">${overlayOptions}</select>
+				<select id="overlaySelect"></select>
 				<label title="Keep tiling read-only copies of the overlay further down the page, so a reference copy stays visible even after SKIPB/SPACEB has pushed this record's own content far down">
-					<input type="checkbox" id="overlayRepeatToggle" ${this.overlayRepeat ? 'checked' : ''} ${this.overlayRecordName ? '' : 'disabled'}> 🔁 Repeat
+					<input type="checkbox" id="overlayRepeatToggle" disabled> 🔁 Repeat
 				</label>
 			</label>
 		</div>
-		<div id="selectionLabelRow" class="toolbar-row" style="${initialSelectionLabel ? '' : 'display:none'}">
-			<span id="selectionLabel">${escapeHtml(initialSelectionLabel)}</span>
+		<div id="selectionLabelRow" class="toolbar-row" style="display:none">
+			<span id="selectionLabel"></span>
 		</div>
 		<div id="toolbarRow3" class="toolbar-row">
 			<button id="addFieldBtn" title="Click, then click a point on the page to place a new field there">+ Field</button>
 			<button id="addConstantBtn" title="Click, then click a point on the page to place a new constant there">+ Constant</button>
-			<button id="rulerBtn" class="${this.showRuler ? 'active' : ''}" title="Show row numbers and a column ruler (every 5 columns) alongside the page">📏 Ruler</button>
-			<button id="editItemBtn" ${initialSelectedItem ? '' : 'disabled'} title="Click a field/constant on the page first, then this to edit it — a field's name, type and size, or a constant's text">${initialSelectedItem?.kind === 'constant' ? '✏️ Edit Text' : initialSelectedItem?.kind === 'field' ? '✏️ Edit Field' : '✏️ Edit'}</button>
-			<button id="deleteItemBtn" ${this.highlightLineIndex === undefined ? 'disabled' : ''} title="Click a field/constant on the page first, then this to delete it entirely">🗑 Delete</button>
-			<button id="attributesBtn" ${this.highlightLineIndex === undefined ? 'disabled' : ''} title="Click a field/constant on the page first, then this to set TEXT/COLOR/HIGHLIGHT/UNDERLINE/EDTCDE">🎨 Attributes</button>
-			<button id="spacingBtn" ${this.highlightLineIndex === undefined ? 'disabled' : ''} title="Click a field/constant on the page first, then this to set/clear its SKIPB/SPACEB/SPACEA/SKIPA">↕️ Spacing</button>
+			<button id="rulerBtn" title="Show row numbers and a column ruler (every 5 columns) alongside the page">📏 Ruler</button>
+			<button id="editItemBtn" disabled title="Click a field/constant on the page first, then this to edit it — a field's name, type and size, or a constant's text">✏️ Edit</button>
+			<button id="deleteItemBtn" disabled title="Click a field/constant on the page first, then this to delete it entirely">🗑 Delete</button>
+			<button id="attributesBtn" disabled title="Click a field/constant on the page first, then this to set TEXT/COLOR/HIGHLIGHT/UNDERLINE/EDTCDE">🎨 Attributes</button>
+			<button id="spacingBtn" disabled title="Click a field/constant on the page first, then this to set/clear its SKIPB/SPACEB/SPACEA/SKIPA">↕️ Spacing</button>
 		</div>
 		<div id="toolbarRow4" class="toolbar-row">
-			${hasIndicators ? `<label id="indicatorsLabel" title="Simulate which indicators are on, to preview conditional fields/constants/keywords — including a conditioned SKIPB/SPACEB/SPACEA/SKIPA, which shifts everything printed after it">
-				<input type="checkbox" id="indicatorsToggle" ${this.indicatorsEnabled ? 'checked' : ''}> Indicators
-			</label>` : ''}
-			<label><input type="checkbox" id="composeToggle" ${this.sequence.length > 0 ? 'checked' : ''}> Compose sequence</label>
+			<label id="indicatorsLabel" style="display:none" title="Simulate which indicators are on, to preview conditional fields/constants/keywords — including a conditioned SKIPB/SPACEB/SPACEA/SKIPA, which shifts everything printed after it">
+				<input type="checkbox" id="indicatorsToggle"> Indicators
+			</label>
+			<label><input type="checkbox" id="composeToggle"> Compose sequence</label>
 		</div>
-		${this.indicatorsEnabled ? `<div id="toolbarRow5" class="toolbar-row">
-			<span id="indicatorList">${indicatorButtonsHtml}</span>
-		</div>` : ''}
+		<div id="toolbarRow5" class="toolbar-row" style="display:none">
+			<span id="indicatorList"></span>
+		</div>
 		<div id="toolbarRowSpacing" class="toolbar-row" style="display:none">
 			<span id="spacingList"></span>
 		</div>
@@ -2199,567 +1798,14 @@ export class RecordPreviewPanel {
 	</div>
 	<div class="page-wrapper">
 		<div class="pf-page-flex-row">
-			${fileRowHtml}
-			${recordBadgeHtml ? `<div class="pf-record-spacing-gutter">${recordBadgeHtml}</div>` : ''}
+			<div id="fileRow" style="display:contents"></div>
+			<div id="recordGutter" class="pf-record-spacing-gutter" style="display:none"></div>
 			<div id="pageScaleBox">
-				<div id="page" class="${[this.showRuler ? 'pf-ruler-on' : '', getSpacingMarkerAlwaysVisible() ? 'pf-marker-always' : ''].filter(Boolean).join(' ')}">${pagesHtml}</div>
+				<div id="page"></div>
 			</div>
 		</div>
 	</div>
-	<script>
-		const vscode = acquireVsCodeApi();
-		document.getElementById('focusModeBtn').addEventListener('click', () => {
-			vscode.postMessage({ type: 'toggleFocusMode' });
-		});
-		document.getElementById('rulerBtn').addEventListener('click', () => {
-			vscode.postMessage({ type: 'toggleRuler' });
-		});
-		document.getElementById('fitScreenBtn').addEventListener('click', () => {
-			vscode.postMessage({ type: 'toggleFitToScreen' });
-		});
-		// 'change' (Enter, blur, or the spinner arrows) rather than 'input', so typing "8" on the
-		// way to "80" doesn't rescale the page at every keystroke.
-		const zoomInput = document.getElementById('zoomInput');
-		zoomInput.addEventListener('change', () => {
-			const typed = Number(zoomInput.value);
-			// Anything invalid (empty, non-numeric) reverts to the last good value; otherwise snap
-			// to the nearest multiple of 5 within 5–200.
-			const percent = zoomInput.value.trim() === '' || !Number.isFinite(typed)
-				? zoomPercent
-				: Math.max(5, Math.min(200, Math.round(typed / 5) * 5));
-			zoomInput.value = percent;
-			fitToScreenActive = false;
-			zoomActive = true;
-			zoomPercent = percent;
-			document.getElementById('fitScreenBtn').classList.remove('active');
-			applyFitToScreen();
-			vscode.postMessage({ type: 'setZoom', percent });
-		});
-		document.getElementById('configBtn').addEventListener('click', () => {
-			vscode.postMessage({ type: 'openConfiguration' });
-		});
-		document.getElementById('overlayRepeatToggle').addEventListener('change', e => {
-			vscode.postMessage({ type: 'setOverlayRepeat', enabled: e.target.checked });
-		});
-		document.getElementById('overlaySelect').addEventListener('change', e => {
-			vscode.postMessage({ type: 'setOverlay', recordName: e.target.value || null });
-			document.getElementById('overlayRepeatToggle').disabled = !e.target.value;
-		});
-		// Only rendered at all once there's at least one indicator to simulate in the current record.
-		document.getElementById('indicatorsToggle')?.addEventListener('change', e => {
-			vscode.postMessage({ type: 'setIndicatorsEnabled', enabled: e.target.checked });
-		});
-		document.querySelectorAll('.indicator-btn').forEach(btn => {
-			btn.addEventListener('click', () => {
-				vscode.postMessage({ type: 'toggleIndicator', number: Number(btn.dataset.indicator) });
-			});
-		});
-		function postPageSize() {
-			vscode.postMessage({
-				type: 'setPageSize',
-				rows: Number(document.getElementById('rows').value),
-				cols: Number(document.getElementById('cols').value),
-				overflow: Number(document.getElementById('overflow').value)
-			});
-		};
-		document.getElementById('rows').addEventListener('change', postPageSize);
-		document.getElementById('cols').addEventListener('change', postPageSize);
-		document.getElementById('overflow').addEventListener('change', postPageSize);
-
-		const addConstantBtn = document.getElementById('addConstantBtn');
-		const addFieldBtn = document.getElementById('addFieldBtn');
-		const editItemBtn = document.getElementById('editItemBtn');
-		const deleteItemBtn = document.getElementById('deleteItemBtn');
-		const attributesBtn = document.getElementById('attributesBtn');
-		const spacingBtn = document.getElementById('spacingBtn');
-		const selectionLabelRow = document.getElementById('selectionLabelRow');
-		const selectionLabel = document.getElementById('selectionLabel');
-		let currentHighlightLine = ${JSON.stringify(this.highlightLineIndex ?? null)};
-		function refreshSelectionButtonsState() {
-			const disabled = composeToggle.checked || currentHighlightLine === null || currentHighlightLine === undefined;
-			editItemBtn.disabled = disabled;
-			deleteItemBtn.disabled = disabled;
-			attributesBtn.disabled = disabled;
-			spacingBtn.disabled = disabled;
-			// A field is edited as a whole (name/type/size), a constant by its text.
-			const selectedEl = disabled ? null : document.querySelector('[data-line="' + currentHighlightLine + '"]');
-			const selectedKind = selectedEl ? selectedEl.dataset.kind : undefined;
-			editItemBtn.textContent = selectedKind === 'constant' ? '✏️ Edit Text' : selectedKind === 'field' ? '✏️ Edit Field' : '✏️ Edit';
-		};
-		editItemBtn.addEventListener('click', () => vscode.postMessage({ type: 'editItem' }));
-		deleteItemBtn.addEventListener('click', () => vscode.postMessage({ type: 'deleteItem' }));
-		attributesBtn.addEventListener('click', () => vscode.postMessage({ type: 'editAttributes' }));
-		spacingBtn.addEventListener('click', () => vscode.postMessage({ type: 'editSpacing' }));
-		document.querySelectorAll('[data-record-spacing]').forEach(btn => {
-			btn.addEventListener('click', () => vscode.postMessage({ type: 'editRecordSpacing', keyword: btn.dataset.recordSpacing }));
-		});
-		document.querySelectorAll('[data-record-attr]').forEach(btn => {
-			btn.addEventListener('click', () => vscode.postMessage({ type: 'editRecordAttributes', kind: btn.dataset.recordAttr }));
-		});
-		document.querySelectorAll('[data-file-spacing]').forEach(btn => {
-			btn.addEventListener('click', () => vscode.postMessage({ type: 'editFileSpacing', keyword: btn.dataset.fileSpacing }));
-		});
-
-		// "Compose sequence": combine several record formats (each with a repeat count) onto one
-		// page instead of previewing a single one — see collectComposedPageItems.
-		const composeToggle = document.getElementById('composeToggle');
-		const overlayLabel = document.getElementById('overlayLabel');
-		const overflowLabel = document.getElementById('overflowLabel');
-		const sequenceBar = document.getElementById('sequenceBar');
-		const sequenceRows = document.getElementById('sequenceRows');
-		const addSequenceRowBtn = document.getElementById('addSequenceRowBtn');
-		const recordNames = ${recordNamesJson};
-		const initialSequence = ${JSON.stringify(this.sequence)};
-
-		function makeSequenceRow(recordName, repeat, repeatOnPageBreak) {
-			const row = document.createElement('span');
-			row.className = 'seq-row';
-			const select = document.createElement('select');
-			recordNames.forEach(name => {
-				const option = document.createElement('option');
-				option.value = name;
-				option.textContent = name;
-				select.appendChild(option);
-			});
-			if (recordName) select.value = recordName;
-			const timesLabel = document.createTextNode(' × ');
-			const repeatInput = document.createElement('input');
-			repeatInput.type = 'number';
-			repeatInput.min = '1';
-			repeatInput.value = String(repeat || 1);
-			const headerLabel = document.createElement('label');
-			headerLabel.title = 'Repeat this record\\'s content at the top of every later page (e.g. a page header)';
-			const headerCheckbox = document.createElement('input');
-			headerCheckbox.type = 'checkbox';
-			headerCheckbox.checked = Boolean(repeatOnPageBreak);
-			headerLabel.appendChild(headerCheckbox);
-			headerLabel.appendChild(document.createTextNode(' repeat per page'));
-			const removeBtn = document.createElement('button');
-			removeBtn.type = 'button';
-			removeBtn.textContent = '\\u00d7';
-			removeBtn.title = 'Remove this row';
-			row.appendChild(select);
-			row.appendChild(timesLabel);
-			row.appendChild(repeatInput);
-			row.appendChild(headerLabel);
-			row.appendChild(removeBtn);
-			select.addEventListener('change', postSequence);
-			repeatInput.addEventListener('change', postSequence);
-			headerCheckbox.addEventListener('change', postSequence);
-			removeBtn.addEventListener('click', () => { row.remove(); postSequence(); });
-			return row;
-		};
-
-		function postSequence() {
-			const items = Array.from(sequenceRows.querySelectorAll('.seq-row')).map(row => ({
-				recordName: row.querySelector('select').value,
-				repeat: Number(row.querySelector('input[type=number]').value) || 1,
-				repeatOnPageBreak: row.querySelector('input[type=checkbox]').checked
-			}));
-			vscode.postMessage({ type: 'setSequence', items });
-		};
-
-		addSequenceRowBtn.addEventListener('click', () => {
-			sequenceRows.appendChild(makeSequenceRow('', 1, false));
-			postSequence();
-		});
-
-		function setComposeMode(active) {
-			overlayLabel.style.display = active ? 'none' : '';
-			// Overflow/page length only means anything once several record instances are chained
-			// onto a page — the reverse of overlayLabel, which only makes sense outside composition.
-			overflowLabel.style.display = active ? '' : 'none';
-			sequenceBar.classList.toggle('visible', active);
-			addConstantBtn.disabled = active;
-			addFieldBtn.disabled = active;
-			refreshSelectionButtonsState();
-		};
-
-		composeToggle.addEventListener('change', () => {
-			setComposeMode(composeToggle.checked);
-			if (!composeToggle.checked) {
-				vscode.postMessage({ type: 'setSequence', items: [] });
-			} else {
-				postSequence();
-			};
-		});
-
-		if (initialSequence.length > 0) {
-			initialSequence.forEach(it => sequenceRows.appendChild(makeSequenceRow(it.recordName, it.repeat, it.repeatOnPageBreak)));
-		} else {
-			sequenceRows.appendChild(makeSequenceRow('', 1, false));
-		};
-		setComposeMode(composeToggle.checked);
-
-		const page = document.getElementById('page');
-		const PAGE_ROWS = ${this.rows};
-		const PAGE_COLS = ${this.cols};
-		let dragState = null;
-
-		function measure() {
-			const firstLine = page.querySelector('.pf-line');
-			const pageRect = page.getBoundingClientRect();
-			const lineRect = firstLine.getBoundingClientRect();
-			const probe = document.createElement('span');
-			probe.style.visibility = 'hidden';
-			probe.textContent = 'M'.repeat(50);
-			// Prepended, not appended: lineRect.left is the .pf-line box's own edge, which sits
-			// *before* its left padding — using that as padLeft under-measured the real text-start
-			// x by exactly that padding, systematically shifting every computed column to the
-			// right of where the mouse actually was. Measuring the probe's own rendered position
-			// (with nothing ahead of it in the line) gives the true text-start x regardless of
-			// whatever padding/border .pf-line has, without having to know or hardcode it.
-			firstLine.insertBefore(probe, firstLine.firstChild);
-			const probeRect = probe.getBoundingClientRect();
-			const charWidth = probeRect.width / 50;
-			const padLeft = probeRect.left - pageRect.left;
-			probe.remove();
-			return {
-				pageRect,
-				rowHeight: lineRect.height,
-				charWidth,
-				padLeft,
-				padTop: lineRect.top - pageRect.top
-			};
-		};
-
-		function cellFromEvent(e, dragState) {
-			const metrics = dragState.metrics;
-			// Subtract the grab offset (where within the item you actually clicked) before mapping
-			// to a cell, so the item's start lands the same distance from the cursor throughout the
-			// drag as it was at mousedown — otherwise the item jumps to put its first character
-			// under the cursor the instant you move it.
-			const adjX = e.clientX - dragState.grabOffsetX;
-			const adjY = e.clientY - dragState.grabOffsetY;
-			const col = Math.round((adjX - metrics.pageRect.left - metrics.padLeft) / metrics.charWidth) + 1;
-			const row = Math.floor((adjY - metrics.pageRect.top - metrics.padTop) / metrics.rowHeight) + 1;
-			return {
-				row: Math.max(1, Math.min(PAGE_ROWS, row)),
-				col: Math.max(1, Math.min(PAGE_COLS, col))
-			};
-		};
-
-		// "Placing" mode: click a toolbar button, then click a point on the page to add a new item
-		// there. Only one kind can be armed
-		// at a time; the active button toggles off on a second click, and armed one disarms the
-		// other.
-		let placingKind = null;
-
-		function setPlacingKind(kind) {
-			placingKind = kind;
-			addConstantBtn.classList.toggle('active', placingKind === 'constant');
-			addFieldBtn.classList.toggle('active', placingKind === 'field');
-			page.style.cursor = placingKind ? 'crosshair' : '';
-			page.title = placingKind ? ('Click a point on the page to place the new ' + placingKind) : '';
-		};
-
-		addConstantBtn.addEventListener('click', () => {
-			setPlacingKind(placingKind === 'constant' ? null : 'constant');
-		});
-		addFieldBtn.addEventListener('click', () => {
-			setPlacingKind(placingKind === 'field' ? null : 'field');
-		});
-
-		page.addEventListener('mousedown', e => {
-			if (e.button !== 0) return; // Left-click only — right-click opens the spacing menu instead.
-			if (placingKind) {
-				const metrics = measure();
-				const col = Math.round((e.clientX - metrics.pageRect.left - metrics.padLeft) / metrics.charWidth) + 1;
-				const row = Math.floor((e.clientY - metrics.pageRect.top - metrics.padTop) / metrics.rowHeight) + 1;
-				if (row >= 1 && row <= PAGE_ROWS && col >= 1 && col <= PAGE_COLS) {
-					vscode.postMessage({ type: placingKind === 'field' ? 'addFieldAt' : 'addConstantAt', row, col });
-				};
-				setPlacingKind(null);
-				e.preventDefault();
-				return;
-			};
-			const el = e.target.closest('[data-line]');
-			if (!el) {
-				// Clicked blank space on the page — deselect whatever was highlighted.
-				applyHighlight(null);
-				vscode.postMessage({ type: 'deselect' });
-				return;
-			};
-			const rect = el.getBoundingClientRect();
-			const metrics = measure();
-			dragState = {
-				lineIndex: Number(el.dataset.line),
-				startX: e.clientX,
-				startY: e.clientY,
-				moved: false,
-				// Nothing is draggable at all while composing a sequence (a rewritten line
-				// wouldn't map cleanly onto a single repeated occurrence) — never let this drag
-				// transition into a move, just a click-to-navigate.
-				locked: composeToggle.checked,
-				// A flow-positioned item (SPACEB/SPACEA/SKIPB/SKIPA) has no Line entry to rewrite —
-				// the server adjusts its own SPACEB instead when this is set (see moveElement).
-				flow: el.dataset.flow === '1',
-				// Two or more items sharing this exact cell (see buildStackGrid/pf-stacked) — a
-				// plain click (not a drag) below cycles to the next one in this list instead of
-				// just reselecting whichever is currently on top, if that's already selected.
-				stack: el.dataset.stack ? el.dataset.stack.split(',').map(Number) : null,
-				width: el.textContent.length,
-				grabOffsetX: e.clientX - rect.left,
-				grabOffsetY: e.clientY - rect.top,
-				metrics
-			};
-			e.preventDefault();
-		});
-
-		// Double-click anywhere from the row the overlaid record starts on, down to the bottom of
-		// the page — even on empty space — switches to it. A double-click on one of the active record's own items is left alone
-		// (that's just selecting/editing it).
-		const OVERLAY_START_ROW = ${JSON.stringify(overlayStartRow(items, this.overlayRecordName) ?? null)};
-		page.addEventListener('dblclick', e => {
-			if (composeToggle.checked || OVERLAY_START_ROW === null) return;
-			if (e.target.closest('[data-line]')) return;
-			const metrics = measure();
-			const row = Math.floor((e.clientY - metrics.pageRect.top - metrics.padTop) / metrics.rowHeight) + 1;
-			const col = Math.round((e.clientX - metrics.pageRect.left - metrics.padLeft) / metrics.charWidth) + 1;
-			if (row < 1 || row > PAGE_ROWS || col < 1 || col > PAGE_COLS) return;
-			if (row >= OVERLAY_START_ROW) {
-				vscode.postMessage({ type: 'swapOverlay' });
-			};
-		});
-
-		page.addEventListener('contextmenu', e => {
-			if (composeToggle.checked) return; // Nothing editable while composing — same as drag.
-			const el = e.target.closest('[data-line]');
-			if (!el) return;
-			e.preventDefault();
-			vscode.postMessage({ type: 'editSpacing', lineIndex: Number(el.dataset.line) });
-		});
-
-		document.addEventListener('mousemove', e => {
-			if (!dragState) return;
-			if (dragState.locked) return;
-			if (!dragState.moved) {
-				const dx = e.clientX - dragState.startX;
-				const dy = e.clientY - dragState.startY;
-				if (Math.hypot(dx, dy) < 4) return;
-				dragState.moved = true;
-				dragState.ghost = document.createElement('div');
-				dragState.ghost.className = 'pf-ghost';
-				// Fixed at the page's own origin; every subsequent move only ever writes the CSS
-				// transform, never left/top — transform is compositor-only (no layout
-				// recalculation), which is what actually makes the drag feel smooth, not how often
-				// we compute a new cell.
-				dragState.ghost.style.left = (dragState.metrics.pageRect.left + dragState.metrics.padLeft) + 'px';
-				dragState.ghost.style.top = (dragState.metrics.pageRect.top + dragState.metrics.padTop) + 'px';
-				dragState.ghost.style.width = (dragState.width * dragState.metrics.charWidth) + 'px';
-				dragState.ghost.style.height = dragState.metrics.rowHeight + 'px';
-				document.body.appendChild(dragState.ghost);
-			};
-			const cell = cellFromEvent(e, dragState);
-			// Skip the DOM write entirely when the mouse moved but the snapped cell didn't —
-			// avoids paying for a style update (and a message on drop) on every sub-cell pixel of
-			// mouse jitter, not just avoiding layout thrashing.
-			if (cell.row === dragState.row && cell.col === dragState.col) return;
-			dragState.row = cell.row;
-			dragState.col = cell.col;
-			const x = (cell.col - 1) * dragState.metrics.charWidth;
-			const y = (cell.row - 1) * dragState.metrics.rowHeight;
-			dragState.ghost.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
-		});
-
-		function endDrag(shouldApply) {
-			if (!dragState) return;
-			if (dragState.moved) {
-				if (dragState.ghost) dragState.ghost.remove();
-				if (shouldApply) {
-					vscode.postMessage({ type: 'moveItem', lineIndex: dragState.lineIndex, newRow: dragState.row, newCol: dragState.col, flow: dragState.flow });
-				};
-			} else if (shouldApply) {
-				// Clicking an already-selected stacked cell again steps to the next item sharing
-				// it, wrapping around — the only way to reach anything but the top-of-stack one
-				// (see pf-stacked). Clicking a stacked cell that isn't already selected falls
-				// through to the normal "select whatever's on top" behavior.
-				let targetLine = dragState.lineIndex;
-				if (dragState.stack && dragState.stack.length > 1) {
-					const stackPos = dragState.stack.indexOf(currentHighlightLine);
-					if (stackPos !== -1) {targetLine = dragState.stack[(stackPos + 1) % dragState.stack.length];};
-				};
-				vscode.postMessage({ type: 'gotoLine', lineIndex: targetLine });
-			};
-			dragState = null;
-		};
-
-		document.addEventListener('mouseup', () => endDrag(true));
-
-		document.addEventListener('keydown', e => {
-			if (e.key !== 'Escape') return;
-			if (placingKind) {
-				setPlacingKind(null);
-				return;
-			};
-			endDrag(false);
-		});
-
-		const toolbarRowSpacing = document.getElementById('toolbarRowSpacing');
-		const spacingList = document.getElementById('spacingList');
-
-		const showFieldKeywords = ${JSON.stringify(getKeywordVisibility('field'))};
-		function renderSpacingRow(lineIndex) {
-			spacingList.innerHTML = '';
-			if (!showFieldKeywords) {
-				toolbarRowSpacing.style.display = 'none';
-				return;
-			};
-			const el = lineIndex === null || lineIndex === undefined
-				? null
-				: document.querySelector('[data-line="' + lineIndex + '"]');
-			const parse = raw => { try { return JSON.parse(raw); } catch (e) { return null; }; };
-			const spacingEntries = (el && el.dataset.spacing && parse(el.dataset.spacing)) || [];
-			const attrEntries = (el && el.dataset.attrs && parse(el.dataset.attrs)) || [];
-			if (!spacingEntries.length && !attrEntries.length) {
-				toolbarRowSpacing.style.display = 'none';
-				return;
-			};
-			const scopeLabel = document.createElement('span');
-			scopeLabel.className = 'pf-scope-label';
-			scopeLabel.textContent = 'Field keywords';
-			spacingList.appendChild(scopeLabel);
-			spacingEntries.forEach(entry => {
-				const btn = document.createElement('button');
-				btn.type = 'button';
-				btn.className = 'spacing-item-btn' + (entry.active ? ' active' : '');
-				btn.textContent = entry.keyword + '(' + entry.value + ')';
-				btn.title = (entry.active ? 'Active' : 'Not active (indicator condition not met)') + ' — click to change ' + entry.keyword;
-				btn.addEventListener('click', () => {
-					vscode.postMessage({ type: 'editSpacing', lineIndex, keyword: entry.keyword });
-				});
-				spacingList.appendChild(btn);
-			});
-			if (spacingEntries.length && attrEntries.length) {
-				const sep = document.createElement('span');
-				sep.className = 'spacing-row-sep';
-				spacingList.appendChild(sep);
-			};
-			attrEntries.forEach(entry => {
-				const btn = document.createElement('button');
-				btn.type = 'button';
-				btn.className = 'spacing-item-btn' + (entry.active ? ' active' : '');
-				btn.textContent = entry.label;
-				btn.title = entry.title + (entry.active ? '' : ' — not active (indicator condition not met)') + ' — click to change';
-				btn.addEventListener('click', () => {
-					vscode.postMessage({ type: 'editAttributes', lineIndex, kind: entry.kind });
-				});
-				spacingList.appendChild(btn);
-			});
-			toolbarRowSpacing.style.display = '';
-		};
-
-		let fitToScreenActive = ${JSON.stringify(this.fitToScreen)};
-		let zoomActive = ${JSON.stringify(this.zoomActive)};
-		let zoomPercent = ${JSON.stringify(this.zoomPercent)};
-		const pageScaleBox = document.getElementById('pageScaleBox');
-
-		// Scales #page (a fixed-size monospace grid — PAGE_ROWS/PAGE_COLS only change via the
-		// rows/cols inputs, which reload the whole page anyway) down or up so it fits entirely
-		// within the webview's own visible area, both width and height. pageScaleBox's own size is
-		// set to the *scaled* dimensions (CSS transform alone doesn't shrink an element's layout
-		// box) so .page-wrapper doesn't reserve the original, unscaled space around it. Click/drag
-		// math elsewhere (measure()) re-reads live getBoundingClientRect() at interaction time, so
-		// it stays correct at any scale without needing its own adjustment.
-		function applyFitToScreen() {
-			if (!fitToScreenActive && !zoomActive) {
-				page.style.transform = '';
-				pageScaleBox.style.width = '';
-				pageScaleBox.style.height = '';
-				return;
-			};
-			const naturalWidth = page.offsetWidth;
-			const naturalHeight = page.offsetHeight;
-			if (!naturalWidth || !naturalHeight) {return;};
-			if (zoomActive && !fitToScreenActive) {
-				const zoomScale = zoomPercent / 100;
-				page.style.transformOrigin = 'top left';
-				page.style.transform = 'scale(' + zoomScale + ')';
-				pageScaleBox.style.width = (naturalWidth * zoomScale) + 'px';
-				pageScaleBox.style.height = (naturalHeight * zoomScale) + 'px';
-				return;
-			};
-			const toolbarHeight = document.getElementById('toolbarContainer').getBoundingClientRect().height;
-			const wrapperPadding = 32; // .page-wrapper's own 16px padding, both sides
-			const availWidth = window.innerWidth - wrapperPadding;
-			const availHeight = window.innerHeight - toolbarHeight - wrapperPadding;
-			const scale = Math.max(0.1, Math.min(availWidth / naturalWidth, availHeight / naturalHeight));
-			page.style.transformOrigin = 'top left';
-			page.style.transform = 'scale(' + scale + ')';
-			pageScaleBox.style.width = (naturalWidth * scale) + 'px';
-			pageScaleBox.style.height = (naturalHeight * scale) + 'px';
-		};
-		window.addEventListener('resize', () => { if (fitToScreenActive) applyFitToScreen(); });
-		applyFitToScreen();
-
-		function applyHighlight(lineIndex, label) {
-			document.querySelectorAll('.pf-highlight').forEach(el => el.classList.remove('pf-highlight'));
-			currentHighlightLine = lineIndex;
-			refreshSelectionButtonsState();
-			if (lineIndex !== null && lineIndex !== undefined) {
-				// A stacked cell only ever has one <span> in the DOM (see pf-stacked) — its own
-				// data-line is whichever item is currently on top, not necessarily the one just
-				// selected by cycling. Fall back to matching it via data-stack instead, so the
-				// highlight square still lands on the right cell even for a non-top pick.
-				const direct = document.querySelectorAll('[data-line="' + lineIndex + '"]');
-				if (direct.length > 0) {
-					direct.forEach(el => el.classList.add('pf-highlight'));
-				} else {
-					document.querySelectorAll('[data-stack]').forEach(el => {
-						if (el.dataset.stack.split(',').map(Number).includes(lineIndex)) {el.classList.add('pf-highlight');};
-					});
-				};
-			};
-			renderSpacingRow(lineIndex);
-			selectionLabel.textContent = label || '';
-			selectionLabelRow.style.display = label ? '' : 'none';
-		};
-		window.addEventListener('message', event => {
-			if (event.data.type === 'highlightLine') applyHighlight(event.data.lineIndex, event.data.label);
-			if (event.data.type === 'focusModeChanged') {
-				const focusModeBtn = document.getElementById('focusModeBtn');
-				focusModeBtn.textContent = event.data.active ? '🗗 Show code' : '🗖 Focus';
-				focusModeBtn.classList.toggle('active', event.data.active);
-				// Opening Configuration "beside" this panel while focus mode has maximized its
-				// editor group would silently break out of that maximized layout.
-				document.getElementById('configBtn').disabled = event.data.active;
-			};
-			if (event.data.type === 'rulerChanged') {
-				document.getElementById('page').classList.toggle('pf-ruler-on', event.data.active);
-				document.getElementById('rulerBtn').classList.toggle('active', event.data.active);
-			};
-			if (event.data.type === 'fitToScreenChanged') {
-				fitToScreenActive = event.data.active;
-				zoomActive = event.data.zoomActive;
-				zoomPercent = event.data.zoomPercent;
-				zoomInput.value = zoomPercent;
-				document.getElementById('fitScreenBtn').classList.toggle('active', fitToScreenActive);
-				applyFitToScreen();
-			};
-		});
-		applyHighlight(${JSON.stringify(this.highlightLineIndex ?? null)}, ${JSON.stringify(initialSelectionLabel)});
-
-		// Every edit (a drag, an attribute change, ...) re-renders the whole page, which would
-		// otherwise send the scroll back to the top — losing your place on a tall page. The
-		// position is kept in the webview's own state and put back here, for the same record only:
-		// switching to a different one should start from the top.
-		const scrollView = document.querySelector('.page-wrapper');
-		const scrollScope = ${JSON.stringify(`${this.scrollEpoch}${this.sequence.length > 0 ? ' (composed)' : ''}`)};
-		const savedScroll = (vscode.getState() || {}).scroll;
-		if (savedScroll && savedScroll.scope === scrollScope) {
-			scrollView.scrollTop = savedScroll.top;
-			scrollView.scrollLeft = savedScroll.left;
-		};
-		let scrollSavePending = false;
-		scrollView.addEventListener('scroll', () => {
-			if (scrollSavePending) return;
-			scrollSavePending = true;
-			requestAnimationFrame(() => {
-				scrollSavePending = false;
-				vscode.setState({ ...(vscode.getState() || {}), scroll: { scope: scrollScope, top: scrollView.scrollTop, left: scrollView.scrollLeft } });
-			});
-		});
-	</script>
+	<script src="${media('preview.js')}"></script>
 </body>
 </html>`;
 	};
