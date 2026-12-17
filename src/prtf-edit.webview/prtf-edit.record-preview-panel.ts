@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { PrtfElement, PrtfField, PrtfConstant, PrtfRecord, PrtfFile, PrtfAttribute, PrtfIndicator, systemKeywordPlaceholder, isLiteralConstantValue, findTextKeyword, findUnsupportedAfpdsKeywordsInRecord, groupIndicatorsByCondition } from '../prtf-edit.model/prtf-edit.model';
 import { simulateRecordFlow, resolveFlowModeMove } from '../prtf-edit.parser/prtf-edit.parser';
 import { ExtensionState } from '../prtf-edit.states/state';
-import { revealInTree } from '../prtf-edit.providers/prtf-edit.providers';
+import { revealInTree, PrtfTreeProvider } from '../prtf-edit.providers/prtf-edit.providers';
 import { moveElement } from '../prtf-edit.commands/prtf-edit.move-element';
 import { addConstantAt } from '../prtf-edit.commands/prtf-edit.add-constant';
 import { addFieldAt } from '../prtf-edit.commands/prtf-edit.add-field';
@@ -1239,6 +1239,12 @@ export class RecordPreviewPanel {
 						this.highlightLineIndex = undefined;
 						this.render();
 						await RecordPreviewPanel.revealInSourceEditor(target.lineIndex);
+						// Only the record jumped to stays open in the tree, not every record visited
+						// back and forth
+						const treeView = ExtensionState.treeView as vscode.TreeView<unknown> | undefined;
+						if (treeView?.visible) {
+							await (ExtensionState.treeProvider as PrtfTreeProvider | undefined)?.collapseToRecords();
+						};
 						revealInTree(target.name, target.lineIndex);
 					};
 				};

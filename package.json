@@ -150,6 +150,11 @@
       {
         "command": "prtf-edit.resolve-all-referenced-fields",
         "title": "PRTF: Resolve All Referenced Fields"
+      },
+      {
+        "command": "prtf-edit.collapse-tree",
+        "title": "Collapse to Records",
+        "icon": "$(collapse-all)"
       }
     ],
     "menus": {
@@ -254,6 +259,17 @@
         {
           "command": "prtf-edit.resolve-referenced-field",
           "when": "false"
+        },
+        {
+          "command": "prtf-edit.collapse-tree",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "prtf-edit.collapse-tree",
+          "when": "view == prtf-edit.schema-view",
+          "group": "navigation@1"
         }
       ]
     }

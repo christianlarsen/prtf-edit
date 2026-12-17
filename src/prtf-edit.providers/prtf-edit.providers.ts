@@ -239,6 +239,25 @@ export class PrtfTreeProvider implements vscode.TreeDataProvider<PrtfNode> {
 		return undefined;
 	};
 
+	/**
+	 * Collapses the whole tree down to the list of records: everything is collapsed, then the
+	 * "Records" group is opened again, so each record can be clicked straight away. The tree's
+	 * built-in "Collapse All" command exists even with its button hidden, which is how it's run here.
+	 */
+	async collapseToRecords(): Promise<void> {
+		const treeView = ExtensionState.treeView as vscode.TreeView<PrtfNode> | undefined;
+		if (!treeView) {return;};
+		await vscode.commands.executeCommand('workbench.actions.treeView.prtf-edit.schema-view.collapseAll');
+		const recordsGroup = this.recordsRootGroup();
+		if (recordsGroup.collapsibleState !== vscode.TreeItemCollapsibleState.None) {
+			try {
+				await treeView.reveal(recordsGroup, { select: false, focus: false, expand: true });
+			} catch {
+				// Nothing to open (e.g. the tree was refreshed meanwhile)
+			};
+		};
+	};
+
 	/** Builds (without needing it to already be part of a rendered tree) the node for a specific
 	 * field/constant, so the preview's click-to-navigate can reveal/select it in this tree too. */
 	buildNodeFor(recordName: string, lineIndex: number): PrtfNode | undefined {
