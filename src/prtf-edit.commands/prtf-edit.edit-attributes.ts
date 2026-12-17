@@ -8,7 +8,8 @@ import * as vscode from 'vscode';
 import { ExtensionState } from '../prtf-edit.states/state';
 import { isEmptyKeywordOnlyLine, recordAttrsAnchorLineIndex } from './prtf-edit.move-element';
 import { findTextKeyword, PrtfAttribute, PrtfRecord } from '../prtf-edit.model/prtf-edit.model';
-import { COLOR_NAMES, EDIT_CODES, parseEdtcde, parseEdtwrd } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
+import { COLOR_NAMES } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
+import { EDIT_CODES, parseEdtcde, parseEdtwrd } from '../prtf-edit.utils/prtf-edit.edit-codes';
 import { PrtfNode } from '../prtf-edit.providers/prtf-edit.providers';
 import { deletableLineRange } from '../prtf-edit.utils/prtf-edit.edit-helpers';
 

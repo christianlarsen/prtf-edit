@@ -9,7 +9,7 @@ import { ExtensionState } from '../prtf-edit.states/state';
 import { PrtfConstant, constantPrintedWidth, stripConstantQuotes } from '../prtf-edit.model/prtf-edit.model';
 import { PrtfNode } from '../prtf-edit.providers/prtf-edit.providers';
 import { isPlainTextLiteral, replaceConstantText } from './prtf-edit.edit-constant-text';
-import { editedNumericPlaceholder } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
+import { editedNumericPlaceholder } from '../prtf-edit.utils/prtf-edit.edit-codes';
 
 /** A field's printed width: its own DDS length, unless an EDTCDE would print it wider (e.g. a
  * 7,2 field with commas grouping prints as "9,999,999.99" — width 12, not the raw length 7). See

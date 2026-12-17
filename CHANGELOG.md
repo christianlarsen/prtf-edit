@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The preview draws a referenced field not resolved yet as a one-character marker, in its own color, and the selection line says whether a referenced field is resolved, defined in the source or still pending.
 
 ### Fixed
+- A field or constant placed with "+n" after a field with `EDTCDE`/`EDTWRD` now starts n positions after the field's *edited* width, as STRRLU and the compiler place it: after a 9,2 field with `EDTCDE(J)` (`9,999,999.99-`, 13 positions), not after its 9 digits — which drew it over the end of the number. The same for `PAGNBR` with an edit code that adds a thousands separator.
 - Editing a referenced field's name no longer writes a length and type into its source line (which made it stop taking them from the field it refers to).
 
 ### Changed

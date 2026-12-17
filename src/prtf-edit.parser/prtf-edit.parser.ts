@@ -18,6 +18,7 @@ import {
     RefOverrides
 } from '../prtf-edit.model/prtf-edit.model';
 import { parseRefOverrides, isDefinedInSource, ResolvedRefInfo } from '../prtf-edit.utils/prtf-edit.referenced-definition';
+import { fieldPrintedWidth, pagnbrPrintedWidth } from '../prtf-edit.utils/prtf-edit.edit-codes';
 
 /** Looks up a referenced field's type/length/decimals once resolved (see setReferencedFieldResolver). */
 type ReferencedFieldResolver = (recordName: string, fieldName: string, overrides?: RefOverrides) => ResolvedRefInfo | undefined;
@@ -405,7 +406,9 @@ function parseFieldElement(
     // column chaining still works for the next field/constant; row resolution for that case
     // happens later, in resolveFlowModePositions.
     if (resolvedCol !== undefined) {
-        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length };
+        // "+n" after an edited field counts from its edited width (9,2 with EDTCDE(J) prints
+        // "9,999,999.99-", 13 positions), not from its length
+        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: fieldPrintedWidth({ length, decimals }, attributes) };
     };
 
     const element = {
@@ -457,7 +460,9 @@ function parseConstantElement(
     const { row: resolvedRow, col: resolvedCol } = resolvePosition(components.row, components.col, components.colRelative);
 
     if (resolvedCol !== undefined) {
-        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: constantPrintedWidth(fullValue) };
+        // PAGNBR with EDTCDE prints at its edited width ("9,999" with a thousands separator)
+        const pagnbrWidth = pagnbrPrintedWidth([...inlineKeywordAttributes, ...leadingAttributes, ...(attributes ?? [])]);
+        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: pagnbrWidth ?? constantPrintedWidth(fullValue) };
     };
 
     const element = {
