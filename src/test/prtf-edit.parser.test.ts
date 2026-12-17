@@ -89,3 +89,84 @@ suite('Parser: usage P', () => {
 		assert.strictEqual(fieldNamed(elements, 'RESNAME').programToSystem, true);
 	});
 });
+
+suite('Parser: "+n" after an edited field', () => {
+	// As STRRLU places it: AMOUNT prints "9,999,999.99-" (13 positions), the constant 2 after it
+	const elements = parseDocument(source(
+		srcLine({ 17: 'R', 19: 'HEADER', 45: 'SKIPB(3)' }),
+		srcLine({ 19: 'AMOUNT', 30: '    9', 35: 'S', 36: ' 2', 38: 'O', 42: '  1', 45: 'EDTCDE(J)' }),
+		srcLine({ 42: ' +2', 45: "'<- AMOUNT'" }),
+		srcLine({ 19: 'ORDERDATE', 30: '    6', 35: 'S', 36: ' 0', 38: 'O', 42: ' +1', 45: "EDTWRD('  /  /  ')" }),
+		srcLine({ 42: ' +1', 45: "'<- DATE'" }),
+		srcLine({ 19: 'QTY', 30: '    5', 35: 'S', 36: ' 0', 38: 'O', 42: ' +1' }),
+		srcLine({ 42: ' +1', 45: "'<- QTY'" })
+	));
+	const [afterAmount, afterDate, afterQty] = constantsOf(elements, 'HEADER');
+
+	test('EDTCDE: counts from the edited width', () => {
+		assert.strictEqual(afterAmount.column, 16);
+	});
+
+	test('EDTWRD: counts from the edit word\'s width', () => {
+		// '<- AMOUNT' takes 16 to 24; ORDERDATE at 26, 8 positions ("99/99/99"): 26 + 8 + 1
+		assert.strictEqual(fieldNamed(elements, 'ORDERDATE').column, 26);
+		assert.strictEqual(afterDate.column, 35);
+	});
+
+	test('without editing: counts from the length', () => {
+		// '<- DATE' takes 35 to 41; QTY at 43, 5 positions: 43 + 5 + 1
+		assert.strictEqual(fieldNamed(elements, 'QTY').column, 43);
+		assert.strictEqual(afterQty.column, 49);
+	});
+});
+
+suite('Parser: "+n" after an edited PAGNBR', () => {
+	test('EDTCDE with a thousands separator: 5 positions', () => {
+		const elements = parseDocument(source(
+			srcLine({ 17: 'R', 19: 'HEADER' }),
+			srcLine({ 39: '  1', 42: ' 10', 45: 'PAGNBR EDTCDE(1)' }),
+			srcLine({ 42: ' +1', 45: "'<- PAGE'" }),
+			srcLine({ 39: '  2', 42: ' 10', 45: 'PAGNBR' }),
+			srcLine({ 42: ' +1', 45: "'<- PAGE'" })
+		));
+		const constants = constantsOf(elements, 'HEADER');
+		// "9,999" at 10 to 14; a plain PAGNBR "9999" at 10 to 13
+		assert.strictEqual(constants[1].column, 16);
+		assert.strictEqual(constants[3].column, 15);
+	});
+});
+
+suite('Parser: edited widths, as STRRLU shows them', () => {
+	// Each field at column 1 on its own line, a constant at "+2" after it: the constant starts at
+	// the field's printed width + 3. Widths taken from STRRLU with this same source.
+	const cases: [string, number, number, string, number][] = [
+		['E1', 9, 2, 'EDTCDE(1)', 12], ['E2', 9, 2, 'EDTCDE(2)', 12],
+		['E3', 9, 2, 'EDTCDE(3)', 10], ['E4', 9, 2, 'EDTCDE(4)', 10],
+		['EA', 9, 2, 'EDTCDE(A)', 14], ['EB', 9, 2, 'EDTCDE(B)', 14],
+		['EC', 9, 2, 'EDTCDE(C)', 12], ['ED', 9, 2, 'EDTCDE(D)', 12],
+		['EJ', 9, 2, 'EDTCDE(J)', 13], ['EK', 9, 2, 'EDTCDE(K)', 13],
+		['EL', 9, 2, 'EDTCDE(L)', 11], ['EM', 9, 2, 'EDTCDE(M)', 11],
+		['EN', 9, 2, 'EDTCDE(N)', 13], ['EO', 9, 2, 'EDTCDE(O)', 13],
+		['EP', 9, 2, 'EDTCDE(P)', 11], ['EQ', 9, 2, 'EDTCDE(Q)', 11],
+		['EZ', 9, 2, 'EDTCDE(Z)', 9],
+		['E1NODEC', 7, 0, 'EDTCDE(1)', 9], ['EJNODEC', 7, 0, 'EDTCDE(J)', 10],
+		['E1AST', 9, 2, 'EDTCDE(1 *)', 12],
+		['EY', 6, 0, 'EDTCDE(Y)', 8], ['EW', 8, 0, 'EDTCDE(W)', 10],
+		['EWRD1', 7, 2, "EDTWRD('  .   ,  ')", 9], ['EWRD2', 6, 0, "EDTWRD('  /  /  ')", 8],
+		['PLAIN', 9, 2, '', 9]
+	];
+	const lines = [srcLine({ 17: 'R', 19: 'EDITS' })];
+	cases.forEach(([name, length, decimals, keyword], i) => {
+		const line = String(i + 1).padStart(3);
+		lines.push(srcLine({ 19: name, 30: String(length).padStart(5), 35: 'S', 36: String(decimals).padStart(2), 38: 'O', 39: line, 42: '  1', 45: keyword }));
+		lines.push(srcLine({ 42: ' +2', 45: `'<- ${name}'` }));
+	});
+	const elements = parseDocument(source(...lines));
+	const constants = constantsOf(elements, 'EDITS');
+
+	cases.forEach(([name, , , keyword, width], i) => {
+		test(`${name} ${keyword || '(no editing)'}: ${width} positions`, () => {
+			assert.strictEqual(constants[i].column, width + 3);
+		});
+	});
+});

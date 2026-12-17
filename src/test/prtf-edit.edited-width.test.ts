@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { editedNumericPlaceholder } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
+import { editedNumericPlaceholder } from '../prtf-edit.utils/prtf-edit.edit-codes';
 import { srcLine, source, fieldNamed, useDefaultSettings } from './prtf-edit.test-helpers';
 
 /** How a numeric field of `length`,`decimals` with the keyword `keyword` is drawn. */
