@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { ExtensionState } from '../prtf-edit.states/state';
 import { PrtfField } from '../prtf-edit.model/prtf-edit.model';
 import { PrtfNode } from '../prtf-edit.providers/prtf-edit.providers';
-import { FIELD_TYPES, NAME_PATTERN, rewriteFieldLine } from './prtf-edit.add-field';
+import { FIELD_TYPES, NAME_PATTERN, rewriteFieldLine, renameNameZone } from './prtf-edit.add-field';
 import { CHRID_PATTERN, EDTCDE_PATTERN } from './prtf-edit.edit-attributes';
 
 const MAX_CHAR_LENGTH = 32767;
@@ -199,7 +199,13 @@ export async function editField(lineIndex: number): Promise<void> {
 
 	const line = document.lineAt(field.lineIndex);
 	const edit = new vscode.WorkspaceEdit();
-	edit.replace(document.uri, line.range, rewriteFieldLine(line.text, draft.name, draft.type, draft.length, draft.decimals));
+	// A referenced field's length/type/decimals columns hold only what it overrides of the field it
+	// refers to (often nothing): writing the resolved values there would stop it following that
+	// field, so only its name changes.
+	const newText = referenced
+		? renameNameZone(line.text, draft.name)
+		: rewriteFieldLine(line.text, draft.name, draft.type, draft.length, draft.decimals);
+	edit.replace(document.uri, line.range, newText);
 	const applied = await vscode.workspace.applyEdit(edit);
 	if (!applied) {
 		vscode.window.showErrorMessage('PRTF: could not update the field — the document may be read-only.');

@@ -21,6 +21,8 @@ import { getDecimalSeparators } from '../prtf-edit.utils/prtf-edit.decimal-forma
 import { getDateSeparator } from '../prtf-edit.utils/prtf-edit.date-format';
 import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visibility';
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
+import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
+import { getPendingReferencedFields } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
  * standard wide computer paper — both just starting points, editable in the toolbar). */
@@ -69,6 +71,9 @@ interface PageItem {
 	/** 'field' or 'constant' — which kind of element this item came from. Used to build the
 	 * selection status line (see buildSelectionLabel). */
 	kind: 'field' | 'constant';
+	/** For a referenced field: whether its definition was resolved, is defined in the source, or
+	 * is still pending (see PrtfField.reference). */
+	reference?: 'resolved' | 'defined' | 'pending';
 	/** A field's own name, always set. For a constant, only set when it's a bare system-keyword
 	 * invocation (DATE/TIME/PAGNBR — see isLiteralConstantValue) rather than a quoted literal: a
 	 * quoted literal's raw DDS "name" is just its text, already captured in `text` above, not a
@@ -420,6 +425,11 @@ export function editedNumericPlaceholder(field: PrtfField, activeAttributes: Prt
 };
 
 function fieldPlaceholderText(field: PrtfField, activeAttributes: PrtfAttribute[]): string {
+	// A referenced field not resolved yet: its length isn't known, so a one-character marker shows
+	// where it goes — unless its own length column gives the length.
+	if (field.reference === 'pending' && !hasCodedLength(field.refOverrides)) {
+		return '?';
+	};
 	const edited = editedNumericPlaceholder(field, activeAttributes);
 	if (edited) {return edited;};
 	const len = Math.max(field.length ?? 0, 0);
@@ -646,6 +656,7 @@ function buildFieldPageItem(field: PrtfField, rowOverride: number | undefined, f
 	return {
 		row, col: field.column, text: fieldPlaceholderText(field, activeAttributes), title, lineIndex: field.lineIndex,
 		kind: 'field', name: field.name, length: field.length, decimals: field.decimals,
+		reference: field.reference,
 		underline: hasUnderline(activeAttributes), flowPositioned,
 		bold: hasHighlight(activeAttributes, recordAttributes), color: getColor(activeAttributes),
 		spacing, flags: itemFlags(field.indicators, field.attributes, spacing),
@@ -689,13 +700,17 @@ function buildSelectionLabel(item: PageItem | undefined): string {
 			? `${item.name} — Pos= ${item.row}, ${item.col}, width ${item.text.length}`
 			: `1 constant selected — Pos= ${item.row}, ${item.col}, width ${item.text.length}`;
 	};
-	if (item.length === undefined) {
-		// A referenced field: its real length lives in the external database field, not readable
-		// here — nothing true to show beyond the generic fallback.
-		return `1 field selected — Pos= ${item.row}, ${item.col}`;
+	// Whether a referenced field still depends on the field it refers to
+	const reference = item.reference === 'pending' ? ' — referenced, not resolved'
+		: item.reference === 'defined' ? ' — referenced, defined here'
+		: item.reference === 'resolved' ? ' — referenced, resolved'
+		: '';
+	if (item.reference === 'pending' && !item.length) {
+		// Its length isn't known until it's resolved
+		return `${item.name} — Pos= ${item.row}, ${item.col}${reference}`;
 	};
 	const size = item.decimals ? `${item.length},${item.decimals}` : `${item.length}`;
-	return `${item.name} (${size}) — Pos= ${item.row}, ${item.col}`;
+	return `${item.name} (${size}) — Pos= ${item.row}, ${item.col}${reference}`;
 };
 
 /**
@@ -1107,6 +1122,7 @@ function renderLineHtml(charLine: string, ownerLine: (number | undefined)[], sta
 				item.underline ? 'pf-underline' : '',
 				item.bold ? 'pf-bold' : '',
 				item.overlay ? 'pf-overlay' : '',
+				item.reference === 'pending' ? 'pf-ref-pending' : '',
 				isStacked ? 'pf-stacked' : ''
 			].filter(Boolean).join(' ');
 			html += `<span class="${cssClass}"${lineAttr}${flowAttr}${stackAttr}${kindAttr}${spacingAttr}${attrsAttr}${flagsAttr}${titleAttr}${styleAttr}>${segment}</span>`;
@@ -1324,6 +1340,9 @@ export class RecordPreviewPanel {
 				break;
 			case 'toggleFocusMode':
 				await this.toggleFocusMode();
+				break;
+			case 'resolveAllReferencedFields':
+				await vscode.commands.executeCommand('prtf-edit.resolve-all-referenced-fields');
 				break;
 			case 'toggleRuler':
 				this.showRuler = !this.showRuler;
@@ -1696,6 +1715,8 @@ export class RecordPreviewPanel {
 		return {
 			type: 'render',
 			afpdsKeywords: unsupportedAfpdsKeywords,
+			// Referenced fields of the whole source still pending (a warning in the toolbar)
+			pendingReferencedCount: getPendingReferencedFields(this.elements).length,
 			rows: this.rows,
 			cols: this.cols,
 			overflowLine: this.overflowLine,
@@ -1748,6 +1769,7 @@ export class RecordPreviewPanel {
 			<button id="fitScreenBtn" title="Scale the whole page to fit the visible area, so nothing is hidden below the fold">🔍 Fit to Screen</button>
 			<label title="Zoom the page (5%–200%, in steps of 5). Turns Fit to Screen off.">🔎 Zoom<input id="zoomInput" type="number" min="5" max="200" step="5" value="100">%</label>
 			<button id="configBtn" title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
+			<button id="pendingRefsBtn" style="display:none"></button>
 		</div>
 		<div id="toolbarRow2" class="toolbar-row">
 			<span id="sizeLabel">Size:</span>

@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Referenced fields** (`R` in position 29, `REFFLD`/`REF`): their real type, length and decimal positions are resolved on request, from a field earlier in the same source (`*SRC`, or no file named) or from the connected IBM i's database (through Code for i, in library-list order). A pending field has a "Resolve Referenced Field" button in the tree, and "N referenced fields pending" in the status bar and in the preview resolves them all. Once resolved, the preview prints it at its real width and places what follows it with "+n" correctly; the length, type and decimals the source overrides ("+2", a new length...) are applied on top.
+- The preview draws a referenced field not resolved yet as a one-character marker, in its own color, and the selection line says whether a referenced field is resolved, defined in the source or still pending.
+
+### Fixed
+- Editing a referenced field's name no longer writes a length and type into its source line (which made it stop taking them from the field it refers to).
+
 ### Changed
 - No longer marked as **Preview** on the Marketplace: the extension is ready for everyday use. A clearer Marketplace description, and more keywords to find it by (`printer file`, `report designer`, `strrlu`, ...).
 - README: why PRTF-edit (STRRLU is withdrawn in IBM i 7.6), the features grouped by area, and a screenshot.

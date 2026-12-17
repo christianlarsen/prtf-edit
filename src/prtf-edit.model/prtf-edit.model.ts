@@ -241,6 +241,13 @@ export interface PrtfField {
    * compile errors (the validator) tell them apart from each other. */
   positionSource?: 'explicit' | 'flow';
   referenced?: boolean;
+  /** For a referenced field: what its own length/type/decimals columns change from the field it
+   * refers to (see RefOverrides). Undefined when they're all blank. */
+  refOverrides?: RefOverrides;
+  /** For a referenced field, where its type/length/decimals come from: 'resolved' from the field
+   * it refers to (see resolveReferencedField), 'defined' entirely in its own columns, or 'pending'
+   * while still unknown. Undefined for any other field. */
+  reference?: 'resolved' | 'defined' | 'pending';
   /** For a referenced field: the field/file/library its type/length/decimals are borrowed from,
    * parsed from its REFFLD() keyword (or, absent one, its own name in an R-flagged field). */
   refTarget?: { fieldName: string; file?: string; library?: string; recordFormat?: string };
@@ -250,6 +257,19 @@ export interface PrtfField {
   indicators?: PrtfIndicator[];
   /** See the same field on PrtfAttribute. */
   indicatorLineIndices?: number[];
+};
+
+/**
+ * What a referenced field's own columns change from the field it refers to, per the DDS reference:
+ * a number in the length (positions 30-34) or decimal positions (36-37) replaces the referenced
+ * value, +n/-n changes it by n, and a data type (35) replaces it. Blank keeps it.
+ */
+export interface RefOverrides {
+  length?: number;
+  lengthDelta?: number;
+  decimals?: number;
+  decimalsDelta?: number;
+  type?: string;
 };
 
 /** DDS Constant element (unnamed field, or *NONE when POSITION keyword is used) */

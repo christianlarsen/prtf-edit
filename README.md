@@ -109,8 +109,14 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
 ### ✅ Help while editing the source
   - The **Problems** panel flags a record that mixes an explicit Line with `SPACEA`/`SPACEB`/`SKIPA`/`SKIPB` — DDS doesn't allow both positioning styles in the same record — before you compile.
 
+### 📎 Referenced fields
+  - A field with `R` in position 29 takes its type, length and decimals from another field (`REFFLD`, or the file's `REF`). Until it's resolved, the preview draws it as a one-character marker and the tree and status bar show it as pending.
+  - Resolve one from the tree, or all at once from "N referenced fields pending" in the status bar or the preview: from a field earlier in the same source (`*SRC`), or from the connected IBM i's database, in library-list order.
+  - What the source overrides — a new length, "+2", another type — is applied on top, and what follows it with "+n" moves to its real end.
+
 ### 🔗 With a connection to IBM i
 Through the [Code for i](https://marketplace.visualstudio.com/items?itemName=HalcyonTechLtd.code-for-ibmi) extension:
+  - Referenced fields resolved from the database (see above).
   - The decimal format (`QDECFMT`) and the date separator (`QDATSEP`), read with one click from the "⚙ Configuration" panel.
 
 ### 🎛️ Configuration panel

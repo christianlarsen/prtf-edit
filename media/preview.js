@@ -36,6 +36,7 @@ const focusModeBtn = document.getElementById('focusModeBtn');
 const fitScreenBtn = document.getElementById('fitScreenBtn');
 const zoomInput = document.getElementById('zoomInput');
 const configBtn = document.getElementById('configBtn');
+const pendingRefsBtn = document.getElementById('pendingRefsBtn');
 
 focusModeBtn.addEventListener('click', () => {
 	vscode.postMessage({ type: 'toggleFocusMode' });
@@ -65,6 +66,9 @@ zoomInput.addEventListener('change', () => {
 });
 configBtn.addEventListener('click', () => {
 	vscode.postMessage({ type: 'openConfiguration' });
+});
+pendingRefsBtn.addEventListener('click', () => {
+	vscode.postMessage({ type: 'resolveAllReferencedFields' });
 });
 
 // ---- Toolbar row 2: page size, overlay ----
@@ -635,6 +639,12 @@ function applyRender(data) {
 		? '⚠️ This record uses AFPDS keyword(s) not supported by the preview yet: ' + data.afpdsKeywords.join(', ') + '. What\'s shown below may be incomplete.'
 		: '';
 	afpdsWarning.style.display = data.afpdsKeywords.length > 0 ? '' : 'none';
+
+	// Referenced fields whose length isn't known yet: a warning, clicked to resolve them all
+	const pending = data.pendingReferencedCount || 0;
+	pendingRefsBtn.style.display = pending > 0 ? '' : 'none';
+	pendingRefsBtn.textContent = '⚠ ' + pending + ' referenced field' + (pending === 1 ? '' : 's') + ' pending';
+	pendingRefsBtn.title = 'Their length isn\'t known until they\'re resolved (from this source, or from the connected IBM i) — click to resolve them all';
 
 	// Toolbar
 	setFocusMode(data.focusModeActive);

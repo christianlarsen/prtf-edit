@@ -141,10 +141,24 @@
       {
         "command": "prtf-edit.configure-preview",
         "title": "Configure Preview..."
+      },
+      {
+        "command": "prtf-edit.resolve-referenced-field",
+        "title": "Resolve Referenced Field",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "prtf-edit.resolve-all-referenced-fields",
+        "title": "PRTF: Resolve All Referenced Fields"
       }
     ],
     "menus": {
       "view/item/context": [
+        {
+          "command": "prtf-edit.resolve-referenced-field",
+          "when": "view == prtf-edit.schema-view && viewItem =~ /referenced-pending/",
+          "group": "inline@1"
+        },
         {
           "command": "prtf-edit.preview-record",
           "when": "view == prtf-edit.schema-view && viewItem == record",
@@ -167,12 +181,12 @@
         },
         {
           "command": "prtf-edit.edit-attributes",
-          "when": "view == prtf-edit.schema-view && (viewItem == field || viewItem == constant)",
+          "when": "view == prtf-edit.schema-view && (viewItem =~ /^field\\b/ || viewItem == constant)",
           "group": "1_modification@3"
         },
         {
           "command": "prtf-edit.edit-indicators",
-          "when": "view == prtf-edit.schema-view && (viewItem == field || viewItem == constant || viewItem == attribute)",
+          "when": "view == prtf-edit.schema-view && (viewItem =~ /^field\\b/ || viewItem == constant || viewItem == attribute)",
           "group": "1_modification@4"
         },
         {
@@ -212,23 +226,34 @@
         },
         {
           "command": "prtf-edit.edit-field",
-          "when": "view == prtf-edit.schema-view && viewItem == field",
+          "when": "view == prtf-edit.schema-view && viewItem =~ /^field\\b/",
           "group": "1_modification@0"
         },
         {
           "command": "prtf-edit.rename-field",
-          "when": "view == prtf-edit.schema-view && viewItem == field",
+          "when": "view == prtf-edit.schema-view && viewItem =~ /^field\\b/",
           "group": "2_itemActions@1"
         },
         {
           "command": "prtf-edit.copy-element",
-          "when": "view == prtf-edit.schema-view && (viewItem == field || viewItem == constant)",
+          "when": "view == prtf-edit.schema-view && (viewItem =~ /^field\\b/ || viewItem == constant)",
           "group": "2_itemActions@2"
         },
         {
           "command": "prtf-edit.delete-element",
-          "when": "view == prtf-edit.schema-view && (viewItem == field || viewItem == constant)",
+          "when": "view == prtf-edit.schema-view && (viewItem =~ /^field\\b/ || viewItem == constant)",
           "group": "9_itemActions"
+        },
+        {
+          "command": "prtf-edit.resolve-referenced-field",
+          "when": "view == prtf-edit.schema-view && viewItem =~ /referenced-pending/",
+          "group": "1_modification@9"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "prtf-edit.resolve-referenced-field",
+          "when": "false"
         }
       ]
     }

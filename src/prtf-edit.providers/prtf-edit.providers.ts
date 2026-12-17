@@ -17,6 +17,7 @@ import {
 	groupIndicatorsByCondition
 } from '../prtf-edit.model/prtf-edit.model';
 import { ExtensionState } from '../prtf-edit.states/state';
+import { getPendingReferencedFields } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
 
 /** What a synthetic (non-parsed) group node organizes — carries enough context (which record,
  * which field/constant by line) for getParent() to reconstruct the chain up to the root without
@@ -68,7 +69,11 @@ export class PrtfNode extends vscode.TreeItem {
 		// rather than the bare "treeGroup" every group shares — needed so a menu's `when` clause can
 		// target one specific group (the "Records" row's own inline "+" icon) without also matching
 		// every other group (Attributes, Indicators, ...).
-		this.contextValue = source.kind === 'treeGroup' ? `treeGroup:${source.role}` : source.kind;
+		// A referenced field still pending adds a word, for the inline "Resolve" button; menus for
+		// every field match /^field\b/, so it keeps them all.
+		this.contextValue = source.kind === 'treeGroup' ? `treeGroup:${source.role}`
+			: source.kind === 'field' && source.reference === 'pending' ? 'field referenced-pending'
+			: source.kind;
 		if (collapsibleState !== vscode.TreeItemCollapsibleState.None && source.kind !== 'treeGroup') {
 			this.command = { command: TREE_NODE_CLICK_COMMAND, title: 'Select', arguments: [this] };
 		};
@@ -128,11 +133,32 @@ export class PrtfTreeProvider implements vscode.TreeDataProvider<PrtfNode> {
 		this.hasActiveDocument = value;
 		if (!value) {this.elements = [];}
 		this.refresh();
+		this.updatePendingRefStatusBar();
 	};
 
 	setElements(elements: PrtfElement[]) {
 		this.elements = elements;
 		this.refresh();
+		this.updatePendingRefStatusBar();
+	};
+
+	/** "N referenced fields pending" in the status bar, clicked to resolve them all; hidden when
+	 * there's none, or no printer file. */
+	private pendingRefStatusBarItem: vscode.StatusBarItem | undefined;
+
+	private updatePendingRefStatusBar(): void {
+		const pending = this.hasActiveDocument ? getPendingReferencedFields(this.elements).length : 0;
+		if (pending === 0) {
+			this.pendingRefStatusBarItem?.hide();
+			return;
+		};
+		if (!this.pendingRefStatusBarItem) {
+			this.pendingRefStatusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+			this.pendingRefStatusBarItem.command = 'prtf-edit.resolve-all-referenced-fields';
+			this.pendingRefStatusBarItem.tooltip = 'Click to resolve every pending referenced field (from this source, or from the connected IBM i)';
+		};
+		this.pendingRefStatusBarItem.text = `$(cloud-download) ${pending} referenced field${pending > 1 ? 's' : ''} pending`;
+		this.pendingRefStatusBarItem.show();
 	};
 
 	/** The flat, last-parsed element list backing the tree — used by the record CodeLens provider
@@ -359,7 +385,7 @@ function fieldNode(field: PrtfField): PrtfNode {
 		: vscode.TreeItemCollapsibleState.None;
 	const node = new PrtfNode(`fld:${field.recordname}:${field.lineIndex}`, field.name, collapsible, field);
 	node.description = describePrtfField(field);
-	node.tooltip = indicatorTooltip(field.indicators);
+	node.tooltip = [referenceTooltip(field), indicatorTooltip(field.indicators)].filter(Boolean).join('\n') || undefined;
 	return node;
 };
 
@@ -418,10 +444,21 @@ function describePrtfField(field: PrtfField): string {
 	const position = field.row !== undefined && field.column !== undefined ? ` [${field.row},${field.column}]` : '';
 	const flags = [
 		field.programToSystem ? 'P2S' : undefined,
-		field.referenced ? 'Ref' : undefined
+		field.reference === 'pending' ? 'Ref, not resolved' : field.referenced ? 'Ref' : undefined
 	].filter(Boolean);
 	const flagText = flags.length > 0 ? ` (${flags.join(', ')})` : '';
 	return `${size}${field.type ?? ''}${position}${flagText}`;
+};
+
+/** Where a referenced field's definition comes from, for its tooltip. */
+function referenceTooltip(field: PrtfField): string | undefined {
+	if (!field.referenced) {return undefined;};
+	const target = field.refTarget;
+	const file = target?.file ? ` in ${target.library ? target.library + '/' : ''}${target.file}` : '';
+	const refersTo = `Refers to ${target?.fieldName ?? field.name}${file}`;
+	return field.reference === 'pending' ? `${refersTo} — not resolved: its length isn't known yet`
+		: field.reference === 'defined' ? `${refersTo} — defined in this source`
+		: `${refersTo} — resolved`;
 };
 
 /** e.g. "[2,50]" — [row,col]. */

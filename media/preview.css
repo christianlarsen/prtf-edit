@@ -320,6 +320,17 @@ body {
 .pf-bold {
 	font-weight: bold;
 }
+/* A referenced field not resolved yet: its length isn't known, so this is only where it starts */
+.pf-ref-pending {
+	color: #b35c00;
+	background: #fff1dc;
+	outline: 1px dashed #b35c00;
+}
+#pendingRefsBtn {
+	color: #856404;
+	background: #fff3cd;
+	border-color: #e0c36a;
+}
 .pf-overlay {
 	/* Distinct on three independent cues (color, dimness, slant), not opacity alone — a plain
 	   (non-bold) active item at full black is otherwise close enough to a dimmed overlay item
