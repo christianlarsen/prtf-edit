@@ -166,8 +166,13 @@ This extension is under active development — some DDS keywords aren't supporte
 See the full changelog [here](./CHANGELOG.md).
 
 ### Latest
-**0.5.3** - 2026-09-23
-- Fixed the overlay's "🔁 Repeat" toggle doing nothing (only one copy ever showed) in a file with a file-level `SKIPB`/`SKIPA` — the preview no longer folds the file's own spacing into a record's layout, only the record's and its fields'/constants' own keywords.
+**1.0.0** - 2026-12-17
+- No longer a preview: ready for everyday use, now that STRRLU is gone with IBM i 7.6.
+- Added: referenced fields (`REFFLD`/`REF`) resolved from the same source or from the connected IBM i, so the preview prints them at their real width.
+- Added: "⋮ Actions" in the preview, one menu for the selected field or constant (or the record), also on a right-click; it shows what each one has set now.
+- Added: "Collapse to Records" in the structure tree.
+- Fixed: "+n" after a field with `EDTCDE`/`EDTWRD` counts from its edited width, as STRRLU and the compiler place it.
+- Changed: the preview's toolbar is laid out by purpose, and selecting something no longer moves the page.
 
 ---
 
