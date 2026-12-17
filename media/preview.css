@@ -76,8 +76,23 @@ body {
 	font-weight: 600;
 	color: #000000;
 }
+#info {
+	opacity: 0.7;
+}
+/* The Indicators checkbox and the selection label share this row, and it always keeps the height
+   of one line, even when neither is showing: selecting or deselecting something must never push
+   the page below it up or down. A long label is cut short with an ellipsis (the full text is in
+   its tooltip) instead of wrapping onto a second line. */
+#toolbarRow4 {
+	flex-wrap: nowrap;
+	min-height: 20px;
+}
 #selectionLabel {
 	color: #000000;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
 }
 .toolbar-row select, .toolbar-row input {
 	background: #ffffff;
@@ -103,7 +118,7 @@ body {
 	color: #ffffff;
 	border-color: #337aff;
 }
-/* Without this, a disabled button (e.g. "🗑 Delete"/"🎨 Attributes" before anything's selected)
+/* Without this, a disabled button (e.g. "⋮ Actions" while composing a sequence)
    looks identical to an enabled one — the explicit background/color above overrides the
    browser's own default disabled dimming, so it needs to be restated here instead. */
 .toolbar-row button:disabled {
@@ -428,6 +443,10 @@ body {
 	font-size: 11px;
 	color: #333333;
 	white-space: nowrap;
+}
+/* A keywords label with nothing to list (see renderSpacingRow, buildRenderMessage): kept, dimmed */
+.pf-keywords-empty .pf-scope-label {
+	color: #aaaaaa;
 }
 .pf-file-spacing-row {
 	display: flex;

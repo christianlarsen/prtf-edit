@@ -1277,7 +1277,7 @@ export class RecordPreviewPanel {
 			case 'deselect':
 				// Clicking blank space on the page (not on any field/constant) clears the selection —
 				// the client already removed the highlight class itself; this just
-				// keeps the server's own idea of the selection (used by deleteItem/editAttributes, and
+				// keeps the server's own idea of the selection (used by the Actions menu, and
 				// preserved across re-renders) in sync with it.
 				this.highlightLineIndex = undefined;
 				break;
@@ -1314,10 +1314,8 @@ export class RecordPreviewPanel {
 				break;
 			case 'editSpacing':
 				if (this.sequence.length === 0) {
-					// Right-click always sends an explicit lineIndex (whatever's under the cursor,
-					// regardless of prior selection); the toolbar's own "↕️ Spacing" button doesn't —
-					// same convention as deleteItem/editAttributes — so it falls back to whatever's
-					// currently selected.
+					// The selected item's keyword buttons send its lineIndex (and which keyword);
+					// without one, whatever's currently selected.
 					const spacingLineIndex = typeof message.lineIndex === 'number' ? message.lineIndex : this.highlightLineIndex;
 					if (typeof spacingLineIndex === 'number') {
 						editSpacing(spacingLineIndex, typeof message.keyword === 'string' ? message.keyword : undefined);
@@ -1342,27 +1340,13 @@ export class RecordPreviewPanel {
 					if (file) {await editFileSpacing(file, typeof message.keyword === 'string' ? message.keyword : undefined);};
 				};
 				break;
-			case 'deleteItem':
-				if (this.sequence.length === 0 && this.highlightLineIndex !== undefined) {
-					await deleteElement(this.highlightLineIndex);
-					this.highlightLineIndex = undefined;
-				};
-				break;
-			case 'editItem':
-				if (this.sequence.length === 0) {
-					const itemLineIndex = typeof message.lineIndex === 'number' ? message.lineIndex : this.highlightLineIndex;
-					const target = this.elements.find(el => (el.kind === 'field' || el.kind === 'constant') && el.lineIndex === itemLineIndex);
-					if (target?.kind === 'field') {
-						await editField(target.lineIndex);
-					} else if (target?.kind === 'constant') {
-						await editConstantText(target);
-					};
-				};
+			case 'actionsMenu':
+				await this.showActionsMenu(typeof message.lineIndex === 'number' ? message.lineIndex : undefined);
 				break;
 			case 'editAttributes':
 				if (this.sequence.length === 0) {
 					// Same convention as editSpacing: the row's own buttons send the item's lineIndex
-					// (and which keyword), the toolbar's "🎨 Attributes" button sends neither.
+					// (and which keyword); without one, whatever's currently selected.
 					const attrLineIndex = typeof message.lineIndex === 'number' ? message.lineIndex : this.highlightLineIndex;
 					if (attrLineIndex !== undefined) {
 						await editAttributes(attrLineIndex, typeof message.kind === 'string' ? message.kind : undefined);
@@ -1420,6 +1404,84 @@ export class RecordPreviewPanel {
 	 * haven't changed since the last render (an item's row/col here comes from that same
 	 * configuration) — a change of record calls render() directly instead, which embeds the
 	 * initial selection label itself. */
+	/**
+	 * The "⋮ Actions" menu (also on a right-click on the page): what can be done with the given
+	 * field or constant, or, without one, with the record shown. The same commands as the tree's
+	 * context menu. Nothing while composing a sequence, where nothing on the page is editable.
+	 * @param lineIndex - Zero-based source line of the field/constant, if one is selected
+	 */
+	private async showActionsMenu(lineIndex: number | undefined): Promise<void> {
+		if (this.sequence.length > 0) {return;};
+		const element = lineIndex === undefined ? undefined
+			: this.elements.find((el): el is PrtfField | PrtfConstant => (el.kind === 'field' || el.kind === 'constant') && el.lineIndex === lineIndex);
+		if (element) {
+			this.postHighlight(element.lineIndex);
+			await this.showElementActions(element);
+			return;
+		};
+		const record = this.elements.find((el): el is PrtfRecord => el.kind === 'record' && el.name === this.recordName);
+		if (record) {
+			await this.showRecordActions(record);
+		};
+	};
+
+	/** The Actions menu for a field or constant. Each entry says what the element has set for it now. */
+	private async showElementActions(element: PrtfField | PrtfConstant): Promise<void> {
+		// The tree's commands take its node; they only read the element from it
+		const node = { source: element };
+		const isField = element.kind === 'field';
+		const actions: ActionItem[] = [
+			isField
+				? { label: '$(edit) Edit Field...', description: describeFieldDefinition(element), run: () => editField(element.lineIndex) }
+				: { label: '$(edit) Edit Text...', description: stripQuotes(element.name), run: () => editConstantText(element) },
+			{ label: '$(symbol-color) Attributes...', description: describeAttributes(element.attributes, ITEM_ATTRIBUTE_KINDS), run: () => editAttributes(element.lineIndex) },
+			{ label: '$(symbol-boolean) Indicators...', description: describeIndicators(element.indicators), run: () => vscode.commands.executeCommand('prtf-edit.edit-indicators', node) },
+			{ label: '$(fold) Spacing...', description: describeSpacing(element.attributes), run: () => editSpacing(element.lineIndex) },
+			...(!isField ? [{ label: '$(whitespace) Fill to Width of...', run: () => vscode.commands.executeCommand('prtf-edit.fill-constant', node) }] : []),
+			...(isField && element.reference === 'pending'
+				? [{ label: '$(cloud-download) Resolve Referenced Field', run: () => vscode.commands.executeCommand('prtf-edit.resolve-referenced-field', node) }]
+				: []),
+			{ label: '$(copy) Copy...', run: () => vscode.commands.executeCommand('prtf-edit.copy-element', node) },
+			{ label: '', kind: vscode.QuickPickItemKind.Separator },
+			{ label: '$(trash) Delete', run: async () => {
+				await deleteElement(element.lineIndex);
+				this.highlightLineIndex = undefined;
+			} }
+		];
+		// The same as the selection line above the page
+		const item = this.collectCurrentItems().find(it => it.lineIndex === element.lineIndex && !it.overlay);
+		const label = buildSelectionLabel(item) || (isField ? element.name : stripQuotes(element.name));
+		await pickAndRun(actions, `${label} — Actions`);
+	};
+
+	/** The Actions menu for the record shown, when nothing on the page is selected. */
+	private async showRecordActions(record: PrtfRecord): Promise<void> {
+		const node = { source: record };
+		const actions: ActionItem[] = [
+			{ label: '$(symbol-color) Attributes...', description: describeAttributes(record.attributes, RECORD_ATTRIBUTE_KINDS), run: () => editRecordAttributes(record) },
+			{ label: '$(fold) Spacing...', description: describeSpacing(record.attributes), run: () => editRecordSpacing(record) },
+			{ label: '$(edit) Rename...', run: async () => {
+				await vscode.commands.executeCommand('prtf-edit.rename-record', node);
+				// Keep showing it under its new name: it's still the record on that line
+				this.showRecordAtLine(record.lineIndex);
+			} },
+			{ label: '$(copy) Copy...', run: () => vscode.commands.executeCommand('prtf-edit.copy-record', node) },
+			{ label: '', kind: vscode.QuickPickItemKind.Separator },
+			{ label: '$(trash) Delete', description: 'the record and everything in it', run: () => vscode.commands.executeCommand('prtf-edit.delete-record', node) }
+		];
+		await pickAndRun(actions, `Record ${record.name} — Actions`);
+	};
+
+	/** Shows the record on the given source line, e.g. after it was renamed. */
+	private showRecordAtLine(lineIndex: number): void {
+		this.elements = ExtensionState.lastPrtfElements;
+		const record = this.elements.find((el): el is PrtfRecord => el.kind === 'record' && el.lineIndex === lineIndex);
+		if (record && record.name !== this.recordName) {
+			this.recordName = record.name;
+			this.render();
+		};
+	};
+
 	private postHighlight(lineIndex: number | undefined): void {
 		this.highlightLineIndex = lineIndex;
 		const item = lineIndex === undefined ? undefined : this.collectCurrentItems().find(it => it.lineIndex === lineIndex && !it.overlay);
@@ -1469,6 +1531,10 @@ export class RecordPreviewPanel {
 		const recordAttributeEntries = currentRecord && getKeywordVisibility('record') ? readAttributeEntries(currentRecord.attributes, RECORD_ATTRIBUTE_KINDS, liveIndicators) : [];
 		const fileElement = !composing ? this.elements.find((el): el is PrtfFile => el.kind === 'file') : undefined;
 		const fileSpacingEntries = fileElement && getKeywordVisibility('file') ? readSpacingEntries(fileElement.attributes, FILE_SPACING_KEYWORDS, liveIndicators) : [];
+		// Each level shown in the configuration keeps its place even with no keywords (dimmed then),
+		// so the page doesn't move when they come and go
+		const showRecordKeywords = Boolean(currentRecord && getKeywordVisibility('record'));
+		const showFileKeywords = Boolean(fileElement && getKeywordVisibility('file'));
 
 		// "Indicators" toggle: which record(s) to scan for available indicator numbers — just the
 		// one being previewed normally, or every record named in the composed sequence while
@@ -1530,8 +1596,8 @@ export class RecordPreviewPanel {
 		// with a rule between the spacing keywords and the other attributes when both exist.
 		// The file's own spacing goes in a row above the page; the record's own spacing and other
 		// attributes stack beside it, with a rule between the two groups when both exist.
-		const fileRowHtml = fileSpacingEntries.length > 0
-			? `<div class="pf-file-spacing-row"><span class="pf-scope-label">File keywords</span>${fileSpacingEntries.map(e =>
+		const fileRowHtml = showFileKeywords
+			? `<div class="pf-file-spacing-row${fileSpacingEntries.length > 0 ? '' : ' pf-keywords-empty'}"><span class="pf-scope-label"${fileSpacingEntries.length > 0 ? '' : ' title="The file has no SKIPB/SKIPA"'}>File keywords</span>${fileSpacingEntries.map(e =>
 				`<button type="button" class="spacing-item-btn${e.active ? ' active' : ''}" data-file-spacing="${e.keyword}" title="${escapeHtml(`File ${e.keyword}(${e.value})${e.active ? '' : ' — not active (indicator condition not met)'} — click to change`)}">${e.keyword}(${e.value})</button>`).join('')}</div>`
 			: '';
 		const gutterGroups = [
@@ -1541,8 +1607,8 @@ export class RecordPreviewPanel {
 				`<button type="button" class="spacing-item-btn${e.active ? ' active' : ''}" data-record-attr="${e.kind}" title="${escapeHtml(`Record ${e.title}${e.active ? '' : ' — not active (indicator condition not met)'} — click to change`)}">${escapeHtml(e.label)}</button>`)
 		].filter(group => group.length > 0);
 		const recordButtonsHtml = gutterGroups.map(group => group.join('')).join('<hr class="pf-gutter-sep">');
-		const recordBadgeHtml = recordButtonsHtml
-			? `<div class="pf-record-spacing-badge"><span class="pf-scope-label">Record keywords</span>${recordButtonsHtml}</div>`
+		const recordBadgeHtml = showRecordKeywords
+			? `<div class="pf-record-spacing-badge${recordButtonsHtml ? '' : ' pf-keywords-empty'}"><span class="pf-scope-label"${recordButtonsHtml ? '' : ' title="The record has no spacing or attribute keywords"'}>Record keywords</span>${recordButtonsHtml}</div>`
 			: '';
 
 		return {
@@ -1598,11 +1664,10 @@ export class RecordPreviewPanel {
 	<div id="toolbarContainer">
 		<div id="afpdsWarning" style="display:none" title="Not drawn by this preview — check the source for what these actually produce"></div>
 		<div id="toolbarRow1" class="toolbar-row">
-			<button id="focusModeBtn" title="Hide the source code editor to focus on the preview (tree view stays visible)">🗖 Focus</button>
-			<button id="fitScreenBtn" title="Scale the whole page to fit the visible area, so nothing is hidden below the fold">🔍 Fit to Screen</button>
-			<label title="Zoom the page (5%–200%, in steps of 5). Turns Fit to Screen off.">🔎 Zoom<input id="zoomInput" type="number" min="5" max="200" step="5" value="100">%</label>
-			<button id="configBtn" title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
+			<span id="info"></span>
 			<button id="pendingRefsBtn" style="display:none"></button>
+			<button id="focusModeBtn" title="Hide the source code editor to focus on the preview (tree view stays visible)">🗖 Focus</button>
+			<button id="configBtn" title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
 		</div>
 		<div id="toolbarRow2" class="toolbar-row">
 			<span id="sizeLabel">Size:</span>
@@ -1615,30 +1680,27 @@ export class RecordPreviewPanel {
 			<label id="overflowLabel" title="OVRFLW/page length — when composed content would go past this line, it rolls onto a new page instead">Overflow
 				<input id="overflow" type="number" min="1" max="255">
 			</label>
-			<label id="overlayLabel" title="Show another record dimmed behind this one, as a read-only reference — e.g. to check a detail row doesn't collide with the header above it">Overlay
+			<label id="overlayLabel" title="Show another record dimmed behind this one, as a read-only reference — e.g. to check a detail row doesn't collide with the header above it">Overlay:
 				<select id="overlaySelect"></select>
 				<label title="Keep tiling read-only copies of the overlay further down the page, so a reference copy stays visible even after SKIPB/SPACEB has pushed this record's own content far down">
 					<input type="checkbox" id="overlayRepeatToggle" disabled> 🔁 Repeat
 				</label>
 			</label>
-		</div>
-		<div id="selectionLabelRow" class="toolbar-row" style="display:none">
-			<span id="selectionLabel"></span>
+			<label title="Print several records one after another, as the program would, with page breaks at the overflow line"><input type="checkbox" id="composeToggle"> Compose sequence</label>
 		</div>
 		<div id="toolbarRow3" class="toolbar-row">
 			<button id="addFieldBtn" title="Click, then click a point on the page to place a new field there">+ Field</button>
 			<button id="addConstantBtn" title="Click, then click a point on the page to place a new constant there">+ Constant</button>
 			<button id="rulerBtn" title="Show row numbers and a column ruler (every 5 columns) alongside the page">📏 Ruler</button>
-			<button id="editItemBtn" disabled title="Click a field/constant on the page first, then this to edit it — a field's name, type and size, or a constant's text">✏️ Edit</button>
-			<button id="deleteItemBtn" disabled title="Click a field/constant on the page first, then this to delete it entirely">🗑 Delete</button>
-			<button id="attributesBtn" disabled title="Click a field/constant on the page first, then this to set TEXT/COLOR/HIGHLIGHT/UNDERLINE/EDTCDE">🎨 Attributes</button>
-			<button id="spacingBtn" disabled title="Click a field/constant on the page first, then this to set/clear its SKIPB/SPACEB/SPACEA/SKIPA">↕️ Spacing</button>
+			<button id="fitScreenBtn" title="Scale the whole page to fit the visible area, so nothing is hidden below the fold">🔍 Fit to Screen</button>
+			<label title="Zoom the page (5%–200%, in steps of 5). Turns Fit to Screen off.">🔎 Zoom<input id="zoomInput" type="number" min="5" max="200" step="5" value="100">%</label>
+			<button id="actionsBtn" title="What can be done with the selected field or constant (edit, attributes, indicators, spacing, copy, delete...) or, with nothing selected, with the record. Right-clicking the page opens it too">⋮ Actions</button>
 		</div>
 		<div id="toolbarRow4" class="toolbar-row">
 			<label id="indicatorsLabel" style="display:none" title="Simulate which indicators are on, to preview conditional fields/constants/keywords — including a conditioned SKIPB/SPACEB/SPACEA/SKIPA, which shifts everything printed after it">
 				<input type="checkbox" id="indicatorsToggle"> Indicators
 			</label>
-			<label><input type="checkbox" id="composeToggle"> Compose sequence</label>
+			<span id="selectionLabel"></span>
 		</div>
 		<div id="toolbarRow5" class="toolbar-row" style="display:none">
 			<span id="indicatorList"></span>
@@ -1673,6 +1735,42 @@ export class RecordPreviewPanel {
 			if (d) {d.dispose();}
 		};
 	};
+};
+
+/** A field's definition as the Actions menu shows it, e.g. "S (11,2)" or "A (30)". */
+function describeFieldDefinition(field: PrtfField): string {
+	if (field.reference === 'pending' && !field.length) {
+		return 'referenced, not resolved';
+	};
+	const size = field.decimals ? `${field.length},${field.decimals}` : `${field.length ?? 0}`;
+	return `${(field.type ?? '').trim() || 'A'} (${size})`;
+};
+
+/** The appearance keywords set on an element or record, as written, e.g. "COLOR(RED) UNDERLINE";
+ * empty when there's none. */
+function describeAttributes(attributes: PrtfAttribute[] | undefined, kinds: readonly string[]): string {
+	return readAttributeEntries(attributes, kinds, new Set()).map(entry => entry.title).join('  ');
+};
+
+/** The spacing keywords set, e.g. "SPACEB(1) SPACEA(2)"; empty when there's none. */
+function describeSpacing(attributes: PrtfAttribute[] | undefined): string {
+	return readSpacingEntries(attributes, SPACING_KEYWORDS, new Set()).map(entry => `${entry.keyword}(${entry.value})`).join('  ');
+};
+
+/** The condition an element prints on, e.g. "50 AND NOT 61"; empty when it always prints. */
+function describeIndicators(indicators: PrtfIndicator[] | undefined): string {
+	return groupIndicatorsByCondition(indicators)
+		.map(group => group.map(ind => `${ind.active ? '' : 'NOT '}${ind.number}`).join(' AND '))
+		.join('  OR  ');
+};
+
+/** One entry of the Actions menu: what it says and what it does (a separator does nothing). */
+type ActionItem = vscode.QuickPickItem & { run?: () => unknown };
+
+/** Shows the Actions menu and runs the chosen entry. */
+async function pickAndRun(actions: ActionItem[], title: string): Promise<void> {
+	const choice = await vscode.window.showQuickPick(actions, { title, placeHolder: 'Choose an action' });
+	await choice?.run?.();
 };
 
 function clampPageSize(value: unknown, fallback: number): number {

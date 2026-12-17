@@ -37,6 +37,7 @@ const fitScreenBtn = document.getElementById('fitScreenBtn');
 const zoomInput = document.getElementById('zoomInput');
 const configBtn = document.getElementById('configBtn');
 const pendingRefsBtn = document.getElementById('pendingRefsBtn');
+const info = document.getElementById('info');
 
 focusModeBtn.addEventListener('click', () => {
 	vscode.postMessage({ type: 'toggleFocusMode' });
@@ -118,28 +119,18 @@ indicatorList.addEventListener('click', e => {
 const addConstantBtn = document.getElementById('addConstantBtn');
 const addFieldBtn = document.getElementById('addFieldBtn');
 const rulerBtn = document.getElementById('rulerBtn');
-const editItemBtn = document.getElementById('editItemBtn');
-const deleteItemBtn = document.getElementById('deleteItemBtn');
-const attributesBtn = document.getElementById('attributesBtn');
-const spacingBtn = document.getElementById('spacingBtn');
-const selectionLabelRow = document.getElementById('selectionLabelRow');
+const actionsBtn = document.getElementById('actionsBtn');
 const selectionLabel = document.getElementById('selectionLabel');
 
 function refreshSelectionButtonsState() {
-	const disabled = composeToggle.checked || currentHighlightLine === null || currentHighlightLine === undefined;
-	editItemBtn.disabled = disabled;
-	deleteItemBtn.disabled = disabled;
-	attributesBtn.disabled = disabled;
-	spacingBtn.disabled = disabled;
-	// A field is edited as a whole (name/type/size), a constant by its text.
-	const selectedEl = disabled ? null : document.querySelector('[data-line="' + currentHighlightLine + '"]');
-	const selectedKind = selectedEl ? selectedEl.dataset.kind : undefined;
-	editItemBtn.textContent = selectedKind === 'constant' ? '✏️ Edit Text' : selectedKind === 'field' ? '✏️ Edit Field' : '✏️ Edit';
+	// Nothing on the page is editable while composing a sequence
+	actionsBtn.disabled = composeToggle.checked;
 };
-editItemBtn.addEventListener('click', () => vscode.postMessage({ type: 'editItem' }));
-deleteItemBtn.addEventListener('click', () => vscode.postMessage({ type: 'deleteItem' }));
-attributesBtn.addEventListener('click', () => vscode.postMessage({ type: 'editAttributes' }));
-spacingBtn.addEventListener('click', () => vscode.postMessage({ type: 'editSpacing' }));
+// What can be done with the selected field/constant or, with nothing selected, with the record
+actionsBtn.addEventListener('click', () => {
+	const hasSelection = currentHighlightLine !== null && currentHighlightLine !== undefined;
+	vscode.postMessage(hasSelection ? { type: 'actionsMenu', lineIndex: currentHighlightLine } : { type: 'actionsMenu' });
+});
 
 // The file's and the record's keyword buttons beside the page, made again on every render.
 document.querySelector('.pf-page-flex-row').addEventListener('click', e => {
@@ -384,12 +375,13 @@ page.addEventListener('dblclick', e => {
 	};
 });
 
+// Right-click: the Actions menu of the field/constant under the pointer, or of the record on blank
+// space
 page.addEventListener('contextmenu', e => {
 	if (composeToggle.checked) {return;}; // Nothing editable while composing — same as drag.
-	const el = e.target.closest('[data-line]');
-	if (!el) {return;};
 	e.preventDefault();
-	vscode.postMessage({ type: 'editSpacing', lineIndex: Number(el.dataset.line) });
+	const el = e.target.closest('[data-line]');
+	vscode.postMessage(el ? { type: 'actionsMenu', lineIndex: Number(el.dataset.line) } : { type: 'actionsMenu' });
 });
 
 document.addEventListener('mousemove', e => {
@@ -473,14 +465,27 @@ function renderSpacingRow(lineIndex) {
 	const parse = raw => { try { return JSON.parse(raw); } catch { return null; }; };
 	const spacingEntries = (el && el.dataset.spacing && parse(el.dataset.spacing)) || [];
 	const attrEntries = (el && el.dataset.attrs && parse(el.dataset.attrs)) || [];
-	if (!spacingEntries.length && !attrEntries.length) {
-		toolbarRowSpacing.style.display = 'none';
-		return;
-	};
+	// Always there, dimmed when the selection has no keywords (or there's no selection), so
+	// selecting something never moves the page down
+	const empty = !spacingEntries.length && !attrEntries.length;
+	toolbarRowSpacing.classList.toggle('pf-keywords-empty', empty);
 	const scopeLabel = document.createElement('span');
 	scopeLabel.className = 'pf-scope-label';
 	scopeLabel.textContent = 'Field keywords';
 	spacingList.appendChild(scopeLabel);
+	if (empty) {
+		scopeLabel.title = el ? 'The selected field/constant has no spacing or attribute keywords' : 'Select a field or constant to see its keywords';
+		// An invisible keyword button, so the row is as tall as with one (a keyword button is
+		// taller than the label alone)
+		const placeholder = document.createElement('button');
+		placeholder.type = 'button';
+		placeholder.className = 'spacing-item-btn';
+		placeholder.textContent = 'SPACEB(1)';
+		placeholder.style.visibility = 'hidden';
+		placeholder.tabIndex = -1;
+		placeholder.setAttribute('aria-hidden', 'true');
+		spacingList.appendChild(placeholder);
+	};
 	spacingEntries.forEach(entry => {
 		const btn = document.createElement('button');
 		btn.type = 'button';
@@ -570,7 +575,7 @@ function applyHighlight(lineIndex, label) {
 	};
 	renderSpacingRow(lineIndex);
 	selectionLabel.textContent = label || '';
-	selectionLabelRow.style.display = label ? '' : 'none';
+	selectionLabel.title = label || '';
 };
 
 function setFocusMode(active) {
@@ -639,6 +644,10 @@ function applyRender(data) {
 		? '⚠️ This record uses AFPDS keyword(s) not supported by the preview yet: ' + data.afpdsKeywords.join(', ') + '. What\'s shown below may be incomplete.'
 		: '';
 	afpdsWarning.style.display = data.afpdsKeywords.length > 0 ? '' : 'none';
+
+	// What's on the page, and its size
+	info.textContent = (data.sequence.length > 0 ? 'Sequence of ' + data.sequence.length + ' records' : data.recordName)
+		+ ' · ' + data.rows + ' x ' + data.cols;
 
 	// Referenced fields whose length isn't known yet: a warning, clicked to resolve them all
 	const pending = data.pendingReferencedCount || 0;
