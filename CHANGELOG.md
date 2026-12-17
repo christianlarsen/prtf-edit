@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
 ### Added
 - **"Collapse to Records"** in the structure tree's title bar: folds everything back to the list of records, so a long file is easy to find your way around again. Jumping to another record by double-clicking the preview's overlay does the same before showing it, so only the record you're on stays open.
 - **Referenced fields** (`R` in position 29, `REFFLD`/`REF`): their real type, length and decimal positions are resolved on request, from a field earlier in the same source (`*SRC`, or no file named) or from the connected IBM i's database (through Code for i, in library-list order). A pending field has a "Resolve Referenced Field" button in the tree, and "N referenced fields pending" in the status bar and in the preview resolves them all. Once resolved, the preview prints it at its real width and places what follows it with "+n" correctly; the length, type and decimals the source overrides ("+2", a new length...) are applied on top.
