@@ -85,6 +85,7 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
   - A **PRTF Structure** view in the Activity Bar lists the file, its records, and each record's fields and constants, kept in sync as you type.
   - The **File** node shows the source member's own name and its file-level attributes.
   - Each item shows a short summary (position, indicators, ...) and its own icon; click it to jump to its line.
+  - "Collapse to Records" (in the view's title bar) folds everything back to the list of records.
   - Right-click for what applies to each element:
 
 **File**

@@ -45,9 +45,14 @@ export function activate(context: vscode.ExtensionContext) {
 	const treeProvider = new PrtfTreeProvider();
 
 	// Create the TreeView and register it
+	// No built-in "Collapse All" button: it would collapse "Records" too. "Collapse to Records"
+	// (PrtfTreeProvider.collapseToRecords) leaves the records listed.
 	const treeView = vscode.window.createTreeView('prtf-edit.schema-view', {
 		treeDataProvider: treeProvider
 	});
+	context.subscriptions.push(
+		vscode.commands.registerCommand('prtf-edit.collapse-tree', () => treeProvider.collapseToRecords())
+	);
 
 	// If the preview is open, clicking a node points it at the corresponding line too — the one and
 	// only other place besides a click inside the preview itself that changes what the preview
