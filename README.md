@@ -55,14 +55,16 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
 **Editing on the page**
   - Drag a field or constant to move it. The preview changes whichever applies: the explicit Line/Position, or the spacing keywords of a flow record.
   - "+ Field" / "+ Constant": click the button, then a spot on the page to place a new one there. A long constant is split across DDS continuation lines for you.
-  - Select a field or constant to edit it right there:
-    - "✏️ Edit Field": name, type and size from one small menu, with the size kept consistent with the type (e.g. no decimals on a character field). "✏️ Edit Text" for a constant.
-    - "🎨 Attributes": `TEXT`, `COLOR`, `HIGHLIGHT`, `UNDERLINE`, `EDTCDE`, `EDTWRD`, `FONT`, `CHRID`.
-    - "↕️ Spacing": its own `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA`.
-    - "🗑 Delete".
-  - The selection's name, size and position show above the buttons (e.g. `PRSUBTOTAL (11,2) — Pos= 13, 113`); a bare `DATE`/`TIME`/`PAGNBR` constant shows its own name. Clicking empty space clears the selection.
+  - "⋮ Actions" (or a right-click on it) for whatever can be done with the selected field or constant. Each entry shows what it has set now (its attributes, indicators, spacing...):
+    - "Edit Field": name, type and size from one small menu, with the size kept consistent with the type (e.g. no decimals on a character field). "Edit Text" for a constant.
+    - "Fill to Width of..." for a constant.
+    - "Attributes": `TEXT`, `COLOR`, `HIGHLIGHT`, `UNDERLINE`, `EDTCDE`, `EDTWRD`, `FONT`, `CHRID`.
+    - "Indicators", and "Spacing": its own `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA`, with the option to convert an explicit-Line record to flow positioning in one step.
+    - "Resolve Referenced Field", when it's still pending.
+    - Copy and Delete.
+  - With nothing selected (or a right-click on blank space), "⋮ Actions" is for the record: its attributes and spacing, rename, copy and delete.
+  - The selection's name, size and position show beside the Indicators checkbox (e.g. `PRSUBTOTAL (11,2) — Pos= 13, 113`); a bare `DATE`/`TIME`/`PAGNBR` constant shows its own name. Clicking empty space clears the selection.
   - Several items at the same position (e.g. each conditioned on a different indicator): hovering the cell shows a dashed outline, and clicking again cycles through them. The selection turns green instead of blue while it's one of them.
-  - Right-click a field or constant to open the spacing editor, with the option to convert an explicit-Line record to flow positioning in one step.
 
 **Spacing and attributes at a glance**
   - A field or constant with its own `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA` shows an arrow while you hover it — `↑` spacing before, `↓` after, `↕` both — or always, with "Always show the spacing indicator" in the Configuration panel.
