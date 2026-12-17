@@ -14,8 +14,28 @@ import {
     PrtfAttribute,
     isLiteralConstantValue,
     constantPrintedWidth,
-    systemKeywordPlaceholder
+    systemKeywordPlaceholder,
+    RefOverrides
 } from '../prtf-edit.model/prtf-edit.model';
+import { parseRefOverrides, isDefinedInSource, ResolvedRefInfo } from '../prtf-edit.utils/prtf-edit.referenced-definition';
+
+/** Looks up a referenced field's type/length/decimals once resolved (see setReferencedFieldResolver). */
+type ReferencedFieldResolver = (recordName: string, fieldName: string, overrides?: RefOverrides) => ResolvedRefInfo | undefined;
+
+let referencedFieldResolver: ReferencedFieldResolver | undefined;
+
+/**
+ * Gives the parser a way to look up a referenced field's resolved type/length/decimals, with the
+ * field's own overrides applied. A referenced field usually has no length of its own in the source,
+ * so without this it would print as 0 long, and a field/constant positioned "+n" after it would land
+ * right on top of it. Set once by the extension (the parser itself stays free of any VS Code/IBM i
+ * dependency); when unset, or while the field is still unresolved, what's coded in its own columns
+ * is used.
+ * @param resolver - Returns the resolved definition, or undefined if the field isn't resolved
+ */
+export function setReferencedFieldResolver(resolver: ReferencedFieldResolver | undefined): void {
+    referencedFieldResolver = resolver;
+};
 
 /** True when a bare (bit blank) keyword-zone text is what actually gives a constant its identity —
  * a quoted literal, or one of the recognized bare system keywords (DATE/TIME/PAGNBR) — as opposed
@@ -321,12 +341,10 @@ const FIXED_LENGTH_BY_TYPE: Record<string, number> = { L: 10, T: 8, Z: 26 };
  * @param ownName - The field's own name, used as the fallback reference target
  */
 function parseReffldTarget(attributes: PrtfAttribute[] | undefined, ownName: string): { fieldName: string; file?: string; library?: string; recordFormat?: string } {
-    const attr = attributes?.find(a => a.value.toUpperCase().startsWith('REFFLD('));
-    if (!attr) {
-        return { fieldName: ownName };
-    };
-
-    const match = attr.value.match(/^REFFLD\(\s*(\S+)(?:\s+(\S+))?\s*\)$/i);
+    // A keyword line can hold more than one keyword ("REFFLD(NAME CUSTOMER) SPACEB(1)"): REFFLD()
+    // is looked for anywhere on it, not only as the whole line.
+    const reffld = /(?:^|\s)REFFLD\(\s*([^\s)]+)(?:\s+([^\s)]+))?\s*\)/i;
+    const match = attributes?.map(a => a.value.match(reffld)).find(m => m);
     if (!match) {
         return { fieldName: ownName };
     };
@@ -351,15 +369,33 @@ function parseFieldElement(
     components: any,
     lastRecord: string
 ) {
-    const type = trimmedLine[29];
-    const length = Number(trimmedLine.substring(24, 29).trim()) || FIXED_LENGTH_BY_TYPE[type] || 0;
-    const decimals = trimmedLine.substring(30, 32) !== ' ' ? Number(trimmedLine.substring(30, 32).trim()) : 0;
+    let type = trimmedLine[29];
+    let length = Number(trimmedLine.substring(24, 29).trim()) || FIXED_LENGTH_BY_TYPE[type] || 0;
+    let decimals = trimmedLine.substring(30, 32) !== ' ' ? Number(trimmedLine.substring(30, 32).trim()) : 0;
     const usage = trimmedLine[32] !== ' ' ? trimmedLine[32] : ' ';
     const programToSystem = usage === 'P';
     const isReferenced = trimmedLine[23] === 'R';
 
     const { attributes, nextIndex } = extractAttributes('F', lines, lineIndex, true, components.indicators);
     const refTarget = isReferenced ? parseReffldTarget(attributes, components.fieldName) : undefined;
+
+    // A referenced field takes its type/length/decimals from the field it refers to, changed by
+    // its own columns (a "+2" length is two more than that field's, not 2). Until that field is
+    // resolved, only a length coded as a plain number is known.
+    const refOverrides = isReferenced ? parseRefOverrides(trimmedLine) : undefined;
+    let reference: 'resolved' | 'defined' | 'pending' | undefined;
+    if (isReferenced) {
+        const resolved = referencedFieldResolver?.(lastRecord, components.fieldName, refOverrides);
+        if (resolved) {
+            ({ type, length, decimals } = resolved);
+            reference = 'resolved';
+        } else {
+            reference = isDefinedInSource(refOverrides) ? 'defined' : 'pending';
+            type = refOverrides?.type ?? ' ';
+            length = refOverrides?.length ?? 0;
+            decimals = refOverrides?.decimals ?? 0;
+        };
+    };
 
     // Resolve DDS relative record format ("+n" position, blank line) against the preceding
     // field/constant in this record.
@@ -384,6 +420,8 @@ function parseFieldElement(
         column: resolvedCol,
         positionSource: resolvedRow !== undefined ? ('explicit' as const) : undefined,
         referenced: isReferenced,
+        refOverrides: refOverrides,
+        reference: reference,
         refTarget: refTarget,
         lineIndex: lineIndex,
         recordname: lastRecord,

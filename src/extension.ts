@@ -23,6 +23,9 @@ import { registerEditRecordSpacingCommand } from './prtf-edit.commands/prtf-edit
 import { registerConfigurePreviewCommand } from './prtf-edit.commands/prtf-edit.configure-preview';
 import { revealLine } from './prtf-edit.utils/prtf-edit.navigation';
 import { RecordPreviewPanel } from './prtf-edit.webview/prtf-edit.record-preview-panel';
+import { registerResolveReferencedFieldCommands } from './prtf-edit.commands/prtf-edit.resolve-referenced-field';
+import { setReferencedFieldResolver } from './prtf-edit.parser/prtf-edit.parser';
+import { getResolvedRef } from './prtf-edit.ibmi/prtf-edit.ibmi-integration';
 
 // Activate extension
 export function activate(context: vscode.ExtensionContext) {
@@ -30,6 +33,13 @@ export function activate(context: vscode.ExtensionContext) {
 	// Needed before anything else runs — the Configuration panel's decimal/date-format settings
 	// (and any other future globalState-backed setting) read this on every access.
 	ExtensionState.context = context;
+
+	// A referenced field the user has resolved gets its type/length/decimals from the cache, every
+	// time the source is parsed (see setReferencedFieldResolver).
+	setReferencedFieldResolver((recordName, fieldName, overrides) => {
+		const document = ExtensionState.lastPrtfDocument;
+		return document ? getResolvedRef(document.uri.toString(), recordName, fieldName, overrides) : undefined;
+	});
 
 	// Create the tree data provider
 	const treeProvider = new PrtfTreeProvider();
@@ -94,6 +104,7 @@ export function activate(context: vscode.ExtensionContext) {
 	registerFillConstantCommand(context);
 	registerEditRecordSpacingCommand(context);
 	registerConfigurePreviewCommand(context);
+	registerResolveReferencedFieldCommands(context);
 	initializeDocumentListeners(context, treeProvider);
 };
 

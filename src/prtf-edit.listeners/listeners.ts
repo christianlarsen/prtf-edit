@@ -10,9 +10,20 @@ import { ExtensionState } from '../prtf-edit.states/state';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
 import { RecordPreviewPanel } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 import { validatePositioningConflicts } from '../prtf-edit.validation/prtf-edit.validation';
+import { clearResolvedRef } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
 
 const PRTF_LANGUAGE_ID = 'dds.prtf';
 const DEBOUNCE_MS = 300;
+
+/** Parses the source again and updates everything built from it: the tree, the preview, the
+ * Problems panel. Also used after resolving referenced fields, which changes what the parser
+ * makes of them without changing the text. */
+export function refreshStructure(document: vscode.TextDocument): void {
+    const treeProvider = ExtensionState.treeProvider as PrtfTreeProvider | undefined;
+    if (treeProvider) {
+        generateStructure(treeProvider, document);
+    };
+};
 
 function generateStructure(treeProvider: PrtfTreeProvider, document: vscode.TextDocument): void {
     const elements = parseDocument(document.getText());
@@ -78,6 +89,8 @@ export function initializeDocumentListeners(
                 treeProvider.setHasActiveDocument(false);
             };
             ExtensionState.diagnosticCollection.delete(document.uri);
+            // Referenced fields are resolved again once the source is opened again
+            clearResolvedRef(document.uri.toString());
         })
     );
 };
