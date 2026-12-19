@@ -72,9 +72,8 @@ body {
 .toolbar-row input#zoomInput {
 	width: 4.5em;
 }
-#sizeLabel {
-	font-weight: 600;
-	color: #000000;
+#pageSetupSummary {
+	color: #555555;
 }
 #info {
 	opacity: 0.7;

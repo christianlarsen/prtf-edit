@@ -23,6 +23,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
+import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, MAX_PAGE_SIZE, defaultPageSetup, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
  * standard wide computer paper — both just starting points, editable in the toolbar). */
@@ -979,6 +980,15 @@ export class RecordPreviewPanel {
 	 * collectComposedPageItems) — defaults to `rows`, the common case where overflow falls at the
 	 * physical bottom of the page. Not applied outside composition. */
 	private overflowLine = DEFAULT_ROWS;
+	/** The rest of the page setup (see prtf-edit.page-setup.ts): not drawn yet, kept for the
+	 * printer file's own page. */
+	private devtype = DEFAULT_DEVTYPE;
+	private lpi = DEFAULT_LPI;
+	private cpi = DEFAULT_CPI;
+	/** Whether the page setup shown was saved for this source (otherwise it's the default). */
+	private pageSetupSaved = false;
+	/** The source whose page setup is applied (see loadPageSetup), as pageSetupSourceKey gives it. */
+	private pageSetupKey: string | undefined;
 	private highlightLineIndex: number | undefined;
 	/** Non-empty when composing several record formats onto one page (see collectComposedPageItems)
 	 * instead of previewing a single one — set via the toolbar's sequence editor. */
@@ -1152,10 +1162,7 @@ export class RecordPreviewPanel {
 		this.recordName = recordName;
 		this.elements = elements;
 
-		const autoSize = computeAutoPageSize(elements);
-		this.rows = autoSize.rows;
-		this.cols = autoSize.cols;
-		this.overflowLine = autoSize.rows;
+		this.loadPageSetup(true);
 
 		this.panel.webview.onDidReceiveMessage(message => this.onDidReceiveMessage(message), null, this.disposables);
 		this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
@@ -1202,11 +1209,8 @@ export class RecordPreviewPanel {
 					await vscode.commands.executeCommand('prtf-edit.configure-preview');
 				};
 				break;
-			case 'setPageSize':
-				this.rows = clampPageSize(message.rows, DEFAULT_ROWS);
-				this.cols = clampPageSize(message.cols, DEFAULT_COLS);
-				this.overflowLine = clampPageSize(message.overflow, this.rows);
-				this.render();
+			case 'openPageSetup':
+				await this.showPageSetupMenu();
 				break;
 			case 'setSequence':
 				this.sequence = Array.isArray(message.items)
@@ -1496,7 +1500,130 @@ export class RecordPreviewPanel {
 
 	/** Sends the page what it shows now (see buildRenderMessage). Until the page has said it's
 	 * ready, there's no one to send it to: it asks for its first render itself. */
+	/** Saves a page setup for the source being previewed, applies it and redraws the page. */
+	private async storePageSetup(setup: PageSetup): Promise<void> {
+		this.applyPageSetup(normalizePageSetup(setup, this.pageSetup));
+		const source = ExtensionState.lastPrtfDocument?.uri;
+		if (source) {
+			await savePageSetup(source, this.pageSetup);
+			this.pageSetupSaved = true;
+		};
+		this.render();
+	};
+
+	/**
+	 * The "Page setup" menu: one entry per value, showing what it is now; choosing one asks for
+	 * its new value, saves it for this source and comes back to the menu, until it's closed.
+	 */
+	private async showPageSetupMenu(): Promise<void> {
+		type Entry = vscode.QuickPickItem & { id?: string };
+		let lastId: string | undefined;
+		for (;;) {
+			const setup = this.pageSetup;
+			const entries: Entry[] = [
+				{ id: 'devtype', label: 'Device type', description: setup.devtype },
+				{ id: 'rows', label: 'Page length', description: `${setup.rows} lines` },
+				{ id: 'cols', label: 'Page width', description: `${setup.cols} positions` },
+				{ id: 'overflow', label: 'Overflow line', description: String(setup.overflow) },
+				{ id: 'lpi', label: 'Lines per inch', description: String(setup.lpi) },
+				{ id: 'cpi', label: 'Characters per inch', description: String(setup.cpi) }
+			];
+			if (this.pageSetupSaved) {
+				entries.push(
+					{ label: '', kind: vscode.QuickPickItemKind.Separator },
+					{ id: 'reset', label: 'Reset to default', description: 'forget what was saved for this source' }
+				);
+			};
+			const choice = await pickEntry(entries, lastId, 'Page setup',
+				this.pageSetupSaved
+					? 'Saved for this source (in VS Code, not in the source)'
+					: 'The default for this source: any change is saved for it (in VS Code, not in the source)');
+			if (!choice?.id) {return;};
+			lastId = choice.id;
+
+			switch (choice.id) {
+				case 'devtype': {
+					const value = await pickValue(DEVICE_TYPES, setup.devtype, 'Device type (DEVTYPE)');
+					if (value !== undefined) {await this.storePageSetup({ ...setup, devtype: value });};
+					break;
+				};
+				case 'lpi': {
+					const value = await pickValue(LPI_VALUES, setup.lpi, 'Lines per inch (LPI)');
+					if (value !== undefined) {await this.storePageSetup({ ...setup, lpi: value });};
+					break;
+				};
+				case 'cpi': {
+					const value = await pickValue(CPI_VALUES, setup.cpi, 'Characters per inch (CPI)');
+					if (value !== undefined) {await this.storePageSetup({ ...setup, cpi: value });};
+					break;
+				};
+				case 'rows': {
+					const value = await askNumber('Page length, in lines', setup.rows, MAX_PAGE_SIZE);
+					// A shorter page brings the overflow line up with it
+					if (value !== undefined) {await this.storePageSetup({ ...setup, rows: value, overflow: Math.min(setup.overflow, value) });};
+					break;
+				};
+				case 'cols': {
+					const value = await askNumber('Page width, in print positions', setup.cols, MAX_PAGE_SIZE);
+					if (value !== undefined) {await this.storePageSetup({ ...setup, cols: value });};
+					break;
+				};
+				case 'overflow': {
+					const value = await askNumber('Overflow line', setup.overflow, setup.rows);
+					if (value !== undefined) {await this.storePageSetup({ ...setup, overflow: value });};
+					break;
+				};
+				case 'reset': {
+					const source = ExtensionState.lastPrtfDocument?.uri;
+					if (source) {await forgetPageSetup(source);};
+					this.applyPageSetup(this.defaultPageSetup());
+					this.pageSetupSaved = false;
+					this.render();
+					lastId = undefined;
+					break;
+				};
+			};
+		};
+	};
+
+	/** The page setup in use. */
+	private get pageSetup(): PageSetup {
+		return { devtype: this.devtype, rows: this.rows, cols: this.cols, overflow: this.overflowLine, lpi: this.lpi, cpi: this.cpi };
+	};
+
+	private applyPageSetup(setup: PageSetup): void {
+		this.devtype = setup.devtype;
+		this.rows = setup.rows;
+		this.cols = setup.cols;
+		this.overflowLine = setup.overflow;
+		this.lpi = setup.lpi;
+		this.cpi = setup.cpi;
+	};
+
+	/** The page setup of a source with none saved: its PAGESIZE, or the size that fits everything
+	 * in it, with *SCS, 6 LPI and 10 CPI. */
+	private defaultPageSetup(): PageSetup {
+		const size = computeAutoPageSize(this.elements);
+		return defaultPageSetup(size.rows, size.cols);
+	};
+
+	/**
+	 * Applies the page setup of the source being previewed — the one saved for it, else the
+	 * default — when that source isn't the one whose setup is applied already (or always, when
+	 * forced). So each printer file opens on its own page.
+	 */
+	private loadPageSetup(force = false): void {
+		const source = ExtensionState.lastPrtfDocument?.uri;
+		const key = source ? pageSetupSourceKey(source) : undefined;
+		if (!force && key === this.pageSetupKey) {return;};
+		this.pageSetupKey = key;
+		const stored = source ? getStoredPageSetup(source) : undefined;
+		this.applyPageSetup(stored ?? this.defaultPageSetup());
+		this.pageSetupSaved = Boolean(stored);
+	};
+
 	private render(): void {
+		this.loadPageSetup();
 		const records = this.elements.filter((e): e is PrtfRecord => e.kind === 'record');
 		if (!records.some(r => r.name === this.recordName) && records.length > 0) {
 			this.recordName = records[0].name;
@@ -1625,6 +1752,8 @@ export class RecordPreviewPanel {
 			rows: this.rows,
 			cols: this.cols,
 			overflowLine: this.overflowLine,
+			pageSetup: this.pageSetup,
+			pageSetupSaved: this.pageSetupSaved,
 			focusModeActive: this.focusModeActive,
 			showRuler: this.showRuler,
 			fitToScreen: this.fitToScreen,
@@ -1676,16 +1805,8 @@ export class RecordPreviewPanel {
 			<button id="configBtn" title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
 		</div>
 		<div id="toolbarRow2" class="toolbar-row">
-			<span id="sizeLabel">Size:</span>
-			<label>Rows
-				<input id="rows" type="number" min="1" max="255">
-			</label>
-			<label>Cols
-				<input id="cols" type="number" min="1" max="255">
-			</label>
-			<label id="overflowLabel" title="OVRFLW/page length — when composed content would go past this line, it rolls onto a new page instead">Overflow
-				<input id="overflow" type="number" min="1" max="255">
-			</label>
+			<button id="pageSetupBtn" title="The page this printer file prints on (device type, size, overflow line, LPI, CPI) — kept for this source in VS Code, not in the source">📄 Page setup...</button>
+			<span id="pageSetupSummary"></span>
 			<label id="overlayLabel" title="Show another record dimmed behind this one, as a read-only reference — e.g. to check a detail row doesn't collide with the header above it">Overlay:
 				<select id="overlaySelect"></select>
 				<label title="Keep tiling read-only copies of the overlay further down the page, so a reference copy stays visible even after SKIPB/SPACEB has pushed this record's own content far down">
@@ -1772,6 +1893,49 @@ function describeIndicators(indicators: PrtfIndicator[] | undefined): string {
 
 /** One entry of the Actions menu: what it says and what it does (a separator does nothing). */
 type ActionItem = vscode.QuickPickItem & { run?: () => unknown };
+
+/** Shows a menu with `activeId`'s entry highlighted (so a menu shown again stays where it was). */
+function pickEntry<T extends vscode.QuickPickItem & { id?: string }>(entries: T[], activeId: string | undefined, title: string, placeholder: string): Promise<T | undefined> {
+	return new Promise(resolve => {
+		const quickPick = vscode.window.createQuickPick<T>();
+		quickPick.title = title;
+		quickPick.placeholder = placeholder;
+		quickPick.items = entries;
+		const active = entries.find(e => e.id !== undefined && e.id === activeId);
+		if (active) {quickPick.activeItems = [active];};
+		let chosen: T | undefined;
+		quickPick.onDidAccept(() => {
+			chosen = quickPick.selectedItems[0];
+			quickPick.hide();
+		});
+		quickPick.onDidHide(() => {
+			quickPick.dispose();
+			resolve(chosen);
+		});
+		quickPick.show();
+	});
+};
+
+/** Asks for one of `values`, the current one marked and highlighted. */
+async function pickValue<T extends string | number>(values: T[], current: T, title: string): Promise<T | undefined> {
+	const entries = values.map(v => ({ id: String(v), label: String(v), description: v === current ? 'current' : undefined, value: v }));
+	const choice = await pickEntry(entries, String(current), title, 'Choose a value');
+	return choice?.value;
+};
+
+/** Asks for a whole number from 1 to `max`. */
+async function askNumber(title: string, current: number, max: number): Promise<number | undefined> {
+	const text = await vscode.window.showInputBox({
+		title,
+		value: String(current),
+		prompt: `From 1 to ${max}`,
+		validateInput: value => {
+			const n = Number(value);
+			return Number.isInteger(n) && n >= 1 && n <= max ? undefined : `A whole number from 1 to ${max}`;
+		}
+	});
+	return text === undefined ? undefined : Number(text);
+};
 
 /** Shows the Actions menu and runs the chosen entry. */
 async function pickAndRun(actions: ActionItem[], title: string): Promise<void> {
