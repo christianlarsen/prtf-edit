@@ -321,6 +321,13 @@ page.addEventListener('mousedown', e => {
 		e.preventDefault();
 		return;
 	};
+	// A BOX or LINE: shows its keyword in the source (it isn't dragged)
+	const shape = e.target.closest('.pf-afp-shape');
+	if (shape) {
+		vscode.postMessage({ type: 'gotoLine', lineIndex: Number(shape.dataset.shapeLine) });
+		e.preventDefault();
+		return;
+	};
 	const el = e.target.closest('[data-line]');
 	if (!el) {
 		// Clicked blank space on the page — deselect whatever was highlighted.

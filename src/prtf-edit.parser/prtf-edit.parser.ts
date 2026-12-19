@@ -662,9 +662,14 @@ function extractAttributes(
         const trimmed = line.substring(5);
         const attributePart = trimmed.substring(39, 75);
 
-        rawAttributeText += attributePart.replace(/-$/, '');
+        // A keyword area ending in '-' or '+' goes on in the next line's (DDS continuation: '-'
+        // keeps the next line's leading blanks, '+' drops them — a blank between keyword
+        // parameters either way, so both are joined the same here)
+        const trimmedPart = attributePart.trimEnd();
+        const continues = trimmedPart.endsWith('-') || trimmedPart.endsWith('+');
+        rawAttributeText += continues ? trimmedPart.slice(0, -1) + (trimmedPart.endsWith('+') ? ' ' : '') : attributePart;
 
-        if (!attributePart.trim().endsWith('-')) {break;}
+        if (!continues) {break;}
         currentIndex++;
     };
 
