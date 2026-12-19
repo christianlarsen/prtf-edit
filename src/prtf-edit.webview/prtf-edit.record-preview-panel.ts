@@ -111,8 +111,9 @@ interface PageItem {
 	 * character grid (`row`/`col` are 0) — it's drawn over the page at its exact place instead, its
 	 * text's baseline at `down` (see renderPositionedItemsHtml). */
 	afpPosition?: AfpdsPosition;
-	/** For a field placed with POSITION: its FONT (or its record's), drawn at its typeface and
-	 * point size — see renderPositionedItemsHtml. */
+	/** Its FONT (or its record's), drawn at its typeface and point size: placed with POSITION,
+	 * always (see renderPositionedItemsHtml); in the grid, on a page that prints with fonts (see
+	 * renderLineHtml). */
 	afpFont?: AfpdsFont;
 	/** True for an item from the overlaid (background) record, not the one being previewed —
 	 * dimmed and non-interactive, a read-only reference layer to check against while editing the
@@ -710,7 +711,11 @@ function positionRecordEntry(
 		};
 	};
 
-	return { items, endLine: currentLine };
+	// Every item's FONT (its own, else its record's): drawn in it on a page that prints with
+	// fonts (see renderLineHtml); an item placed with POSITION has it already
+	const fontOf = new Map(allItems.map(el => [el.lineIndex, findFont(el.attributes ?? [], isAttributeActive) ?? findFont(record.attributes ?? [], isAttributeActive)]));
+	const withFonts = items.map(item => item.afpFont || !fontOf.get(item.lineIndex) ? item : { ...item, afpFont: fontOf.get(item.lineIndex) });
+	return { items: withFonts, endLine: currentLine };
 };
 
 /**
@@ -949,7 +954,14 @@ function escapeHtml(text: string): string {
  *   buildStackGrid's own doc comment) get a `data-stack` listing all of their line indices, in
  *   cycle order, plus a `pf-stacked` class the client hovers with a dashed outline — repeated
  *   clicks there step through the rest of the stack instead of only ever reaching the top one. */
-function renderLineHtml(charLine: string, ownerLine: (number | undefined)[], stackLine: number[][], items: PageItem[]): string {
+/** Device types whose printer draws a field in its FONT (typeface and point size). */
+const FONT_DEVICE_TYPES = ['*AFPDS', '*AFPDSLINE', '*IPDS'];
+
+/**
+ * @param fontCpi - On a page that prints with fonts (AFPDS, IPDS), its CPI: each item with a FONT
+ *   is drawn in it, over its own columns (see gridFontHtml). Undefined: all in the page's font.
+ */
+function renderLineHtml(charLine: string, ownerLine: (number | undefined)[], stackLine: number[][], items: PageItem[], fontCpi?: number): string {
 	// The overlay's own (read-only, non-interactive) items never participate in the stack — cycling
 	// through them wouldn't select anything real, and they're excluded from data-line for the same
 	// reason.
@@ -967,7 +979,8 @@ function renderLineHtml(charLine: string, ownerLine: (number | undefined)[], sta
 		if (owner !== undefined) {
 			const item = items[owner];
 			const isStacked = !item.overlay && stack.length > 1;
-			html += itemSpanHtml(item, segment, isStacked ? stack.map(idx => items[idx]) : undefined);
+			const content = fontCpi !== undefined ? gridFontHtml(segment, item.afpFont, fontCpi, item.kind === 'field', j - i) : segment;
+			html += itemSpanHtml(item, content, isStacked ? stack.map(idx => items[idx]) : undefined);
 		} else {
 			html += segment;
 		};
@@ -1882,6 +1895,9 @@ export class RecordPreviewPanel {
 		// identical to the single-page rendering before pagination existed.
 		const pageNumbers = [...new Set(items.map(it => it.page ?? 1))].sort((a, b) => a - b);
 		const showPageLabels = pageNumbers.length > 1;
+		// A printer that prints with fonts (AFPDS, IPDS) draws each item in its FONT; any other
+		// (SCS, LINE...) in the page's font, as before
+		const fontCpi = FONT_DEVICE_TYPES.includes(this.devtype) ? this.cpi : undefined;
 		const pagesHtml = (pageNumbers.length ? pageNumbers : [1]).map(pageNum => {
 			// Fields placed with POSITION aren't in the character grid: they're drawn over it,
 			// with the BOX/LINE shapes (see renderPositionedItemsHtml)
@@ -1891,7 +1907,7 @@ export class RecordPreviewPanel {
 			const ownerGrid = buildOwnerGrid(this.rows, this.cols, pageItems);
 			const stackGrid = buildStackGrid(this.rows, this.cols, pageItems);
 			const rowsHtml = gridLines
-				.map((line, i) => `<div class="pf-line">${renderLineHtml(line, ownerGrid[i], stackGrid[i], pageItems)}</div>`)
+				.map((line, i) => `<div class="pf-line">${renderLineHtml(line, ownerGrid[i], stackGrid[i], pageItems, fontCpi)}</div>`)
 				.join('');
 			const layerHtml = (pageNum === 1 ? afpdsShapesHtml : '') + renderPositionedItemsHtml(positionedItems, this.lpi, this.cpi, this.uom);
 			const layer = layerHtml ? `<div class="pf-afp-layer">${layerHtml}</div>` : '';
@@ -2140,7 +2156,7 @@ function renderPositionedItemsHtml(items: PageItem[], lpi: number, cpi: number, 
 		const down = +(toInches(position.down) * lpi).toFixed(4);
 		const across = +(toInches(position.across) * cpi).toFixed(4);
 		const place = `top:calc(${down} * var(--pf-row) - var(--pf-baseline));left:calc(${across} * var(--pf-col))`;
-		return itemSpanHtml(item, fontTextHtml(item.text, item.afpFont, cpi), undefined, place);
+		return itemSpanHtml(item, fontTextHtml(item.text, item.afpFont, cpi, item.kind === 'field'), undefined, place);
 	}).join('');
 };
 
@@ -2150,13 +2166,46 @@ function renderPositionedItemsHtml(items: PageItem[], lpi: number, cpi: number, 
  * size, so a point (1/72 inch) is CPI × 0.6 / 72 of it: at 10 CPI, 12 points is the page's own
  * size. The text stays on the line's baseline, where POSITION puts it.
  */
-function fontTextHtml(text: string, font: AfpdsFont | undefined, cpi: number): string {
-	if (!font || (!font.typeface && !font.pointSize)) {return escapeHtml(text);};
-	const style = font.pointSize ? ` style="font-size:${+(font.pointSize * cpi * 0.6 / 72).toFixed(4)}em"` : '';
+function fontTextHtml(text: string, font: AfpdsFont | undefined, cpi: number, isField = false): string {
+	// A field placed with POSITION has no columns to keep to: cut at its length in characters of
+	// average width for its font (0.55 of its size), roughly what its longest data takes
+	return fontSpanHtml(escapeHtml(text), font, cpi, '', isField ? text.length * 0.55 : undefined) ?? escapeHtml(text);
+};
+
+/**
+ * `contentHtml` in a <span> drawing it in `font` (see fontTextHtml); undefined when the font
+ * changes nothing (an identifier the preview doesn't know, with no point size).
+ * @param clipEm - For a field: how wide it's drawn at most, in its font's size. Its text is a
+ *   placeholder ("OOOO"), far wider in a proportional font than the data it prints, so it's cut
+ *   there and doesn't run over what follows it.
+ */
+function fontSpanHtml(contentHtml: string, font: AfpdsFont | undefined, cpi: number, extraClass = '', clipEm?: number): string | undefined {
+	if (!font || (!font.typeface && !font.pointSize)) {return undefined;};
+	// Its size as a share of the page's font: a point is CPI × 0.6 / 72 of it (see fontTextHtml)
+	const scale = font.pointSize ? font.pointSize * cpi * 0.6 / 72 : 1;
+	const styles = [
+		font.pointSize ? `font-size:${+scale.toFixed(4)}em` : '',
+		clipEm !== undefined ? `width:${+clipEm.toFixed(4)}em` : ''
+	].filter(Boolean);
+	const style = styles.length > 0 ? ` style="${styles.join(';')}"` : '';
 	const typeface = font.typeface;
-	const cssClass = ['pf-afp-font', typeface ? `pf-font-${typeface.family}` : '', typeface?.bold ? 'pf-bold' : '', typeface?.italic ? 'pf-italic' : '']
+	const cssClass = ['pf-afp-font', extraClass, clipEm !== undefined ? 'pf-font-clip' : '', typeface ? `pf-font-${typeface.family}` : '', typeface?.bold ? 'pf-bold' : '', typeface?.italic ? 'pf-italic' : '']
 		.filter(Boolean).join(' ');
-	return `<span class="${cssClass}"${style}>${escapeHtml(text)}</span>`;
+	return `<span class="${cssClass}"${style}>${contentHtml}</span>`;
+};
+
+/**
+ * An item's text in the grid, in its FONT: drawn from its first column on the line's baseline,
+ * over its own columns, kept by the same text in the page's font, hidden. So it takes the place
+ * the grid gives it (selection, dragging, what follows it on the line), and a font larger than
+ * the line doesn't make the line taller: lines are as far apart as the LPI puts them.
+ */
+function gridFontHtml(segmentHtml: string, font: AfpdsFont | undefined, cpi: number, isField: boolean, segmentLength: number): string {
+	// A field is cut at the room it has on the grid: its columns, each 0.6 of the page's font
+	// size, which in the field's own font size is 0.6 / scale
+	const scale = font?.pointSize ? font.pointSize * cpi * 0.6 / 72 : 1;
+	const drawn = fontSpanHtml(segmentHtml, font, cpi, '', isField ? segmentLength * 0.6 / scale : undefined);
+	return drawn ? `<span class="pf-font-text">${drawn}</span><span class="pf-font-ghost">${segmentHtml}</span>` : segmentHtml;
 };
 
 /**

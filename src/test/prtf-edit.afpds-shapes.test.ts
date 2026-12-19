@@ -48,9 +48,11 @@ suite('AFPDS shapes: BOX and LINE', () => {
 	test('a color name, *RGB or *CMYK is kept; anything else is drawn black', () => {
 		const color = (args: string) => parseShape('BOX', 'BOX', args, 0, inches)!.color;
 		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR RED)'), '#cc0000');
-		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 95 95 95)'), 'rgb(95, 95, 95)');
-		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *CMYK 0 255 255 0)'), 'rgb(255, 0, 0)');
-		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 300 0 0)'), undefined);
+		// Percentages, 0 to 100: 95 is a very light grey
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 95 95 95)'), 'rgb(242, 242, 242)');
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 100 0 0)'), 'rgb(255, 0, 0)');
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *CMYK 0 100 100 0)'), 'rgb(255, 0, 0)');
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 101 0 0)'), undefined);
 		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *CIELAB 50 0 0)'), undefined);
 	});
 
@@ -208,6 +210,18 @@ suite('AFPDS: FONT', () => {
 	test('a font at a fixed pitch is its pitch\'s size, whatever point size is asked', () => {
 		assert.deepStrictEqual(findFont(attribute('FONT(85 (*POINTSIZE 20))')), { fgid: 85, pointSize: 10, typeface: { family: 'mono', cpi: 12 } });
 		assert.strictEqual(findFont(attribute('FONT(11)'))?.pointSize, 12);
+	});
+
+	test('a field or constant with a Line and Position takes its own FONT, else its record\'s', () => {
+		const items = collectPageItems(parseDocument(source(
+			srcLine({ 17: 'R', 19: 'TOP' }),
+			srcLine({ 45: 'FONT(2304 (*POINTSIZE 9))' }),
+			srcLine({ 39: '  3', 42: ' 70', 45: "'Invoice:'" }),
+			srcLine({ 19: 'TITLE', 30: '   30', 35: 'A', 38: 'O', 39: '  5', 42: '  3' }),
+			srcLine({ 45: 'FONT(2304 (*POINTSIZE 20))' }),
+			srcLine({ 19: 'PLAIN', 30: '   10', 35: 'A', 38: 'O', 39: '  6', 42: '  3' })
+		)), 'TOP');
+		assert.deepStrictEqual(items.map(it => [it.name ?? it.text, it.afpFont?.pointSize]), [['Invoice:', 9], ['TITLE', 20], ['PLAIN', 9]]);
 	});
 
 	test('a positioned item takes its own FONT, else its record\'s', () => {
