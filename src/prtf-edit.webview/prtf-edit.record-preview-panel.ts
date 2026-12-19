@@ -13,6 +13,7 @@ import { moveElement } from '../prtf-edit.commands/prtf-edit.move-element';
 import { addConstantAt } from '../prtf-edit.commands/prtf-edit.add-constant';
 import { addFieldAt } from '../prtf-edit.commands/prtf-edit.add-field';
 import { editSpacing, editRecordSpacing, editFileSpacing, keywordPattern, SPACING_KEYWORDS, FILE_SPACING_KEYWORDS } from '../prtf-edit.commands/prtf-edit.edit-spacing';
+import { editPosition, currentPositionArgs } from '../prtf-edit.commands/prtf-edit.edit-position';
 import { deleteElement } from '../prtf-edit.commands/prtf-edit.delete-element';
 import { editField } from '../prtf-edit.commands/prtf-edit.edit-field';
 import { editConstantText } from '../prtf-edit.commands/prtf-edit.edit-constant-text';
@@ -1517,7 +1518,11 @@ export class RecordPreviewPanel {
 				: { label: '$(edit) Edit Text...', description: stripQuotes(element.name), run: () => editConstantText(element) },
 			{ label: '$(symbol-color) Attributes...', description: describeAttributes(element.attributes, ITEM_ATTRIBUTE_KINDS), run: () => editAttributes(element.lineIndex) },
 			{ label: '$(symbol-boolean) Indicators...', description: describeIndicators(element.indicators), run: () => vscode.commands.executeCommand('prtf-edit.edit-indicators', node) },
-			{ label: '$(fold) Spacing...', description: describeSpacing(element.attributes), run: () => editSpacing(element.lineIndex) },
+			// Placed with POSITION (AFPDS): where it prints is its POSITION; spacing keywords can't be
+			// used with it
+			currentPositionArgs(element) !== undefined
+				? { label: '$(location) Position...', description: `POSITION(${currentPositionArgs(element)})`, run: () => editPosition(element.lineIndex, this.uom) }
+				: { label: '$(fold) Spacing...', description: describeSpacing(element.attributes), run: () => editSpacing(element.lineIndex) },
 			...(!isField ? [{ label: '$(whitespace) Fill to Width of...', run: () => vscode.commands.executeCommand('prtf-edit.fill-constant', node) }] : []),
 			...(isField && element.reference === 'pending'
 				? [{ label: '$(cloud-download) Resolve Referenced Field', run: () => vscode.commands.executeCommand('prtf-edit.resolve-referenced-field', node) }]
@@ -1540,7 +1545,10 @@ export class RecordPreviewPanel {
 		const node = { source: record };
 		const actions: ActionItem[] = [
 			{ label: '$(symbol-color) Attributes...', description: describeAttributes(record.attributes, RECORD_ATTRIBUTE_KINDS), run: () => editRecordAttributes(record) },
-			{ label: '$(fold) Spacing...', description: describeSpacing(record.attributes), run: () => editRecordSpacing(record) },
+			// Not in a record whose fields are placed with POSITION: spacing keywords can't be used there
+			...(!this.elements.some(el => (el.kind === 'field' || el.kind === 'constant') && el.recordname === record.name && currentPositionArgs(el) !== undefined)
+				? [{ label: '$(fold) Spacing...', description: describeSpacing(record.attributes), run: () => editRecordSpacing(record) }]
+				: []),
 			...(programFieldsOfRecord(this.elements, record.name).length > 0 ? [{
 				label: '$(symbol-variable) Program values...',
 				description: describeProgramValues(valuesOfRecord(this.elements, record.name)),
