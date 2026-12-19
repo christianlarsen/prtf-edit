@@ -174,13 +174,13 @@ This extension is under active development — some DDS keywords aren't supporte
 See the full changelog [here](./CHANGELOG.md).
 
 ### Latest
-**1.0.0** - 2026-12-17
-- No longer a preview: ready for everyday use, now that STRRLU is gone with IBM i 7.6.
-- Added: referenced fields (`REFFLD`/`REF`) resolved from the same source or from the connected IBM i, so the preview prints them at their real width.
-- Added: "⋮ Actions" in the preview, one menu for the selected field or constant (or the record), also on a right-click; it shows what each one has set now.
-- Added: "Collapse to Records" in the structure tree.
-- Fixed: "+n" after a field with `EDTCDE`/`EDTWRD` counts from its edited width, as STRRLU and the compiler place it.
-- Changed: the preview's toolbar is laid out by purpose, and selecting something no longer moves the page.
+**1.1.0** - 2026-12-19
+- Added: a page setup per source (device type, page size, overflow, LPI, CPI, unit of measure), kept in VS Code or read from the printer file on the connected IBM i.
+- Added: AFPDS in the preview: `BOX` and `LINE` drawn over the page (also with an overlay and in a composed sequence), fields and constants placed with `POSITION`, and `FONT` on AFPDS and IPDS pages.
+- Added: AFPDS editing from "⋮ Actions": "Position..." for a field or constant, and "Boxes and Lines..." to add, edit and delete a record's boxes and lines.
+- Added: program values, to draw a box, line or position measured from a program field (`&FIELD`).
+- Changed: the page has the paper's proportions, from its lines and characters per inch.
+- Fixed: `*NONE` constants, `*RGB`/`*CMYK` colors and keywords continued with `+` are read as DDS defines them.
 
 ---
 
