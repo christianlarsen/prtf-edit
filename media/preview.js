@@ -37,6 +37,7 @@ const fitScreenBtn = document.getElementById('fitScreenBtn');
 const zoomInput = document.getElementById('zoomInput');
 const configBtn = document.getElementById('configBtn');
 const pendingRefsBtn = document.getElementById('pendingRefsBtn');
+const programValuesBtn = document.getElementById('programValuesBtn');
 const info = document.getElementById('info');
 
 focusModeBtn.addEventListener('click', () => {
@@ -70,6 +71,9 @@ configBtn.addEventListener('click', () => {
 });
 pendingRefsBtn.addEventListener('click', () => {
 	vscode.postMessage({ type: 'resolveAllReferencedFields' });
+});
+programValuesBtn.addEventListener('click', () => {
+	vscode.postMessage({ type: 'openProgramValues' });
 });
 
 // ---- Toolbar row 2: page setup, overlay ----
@@ -648,6 +652,17 @@ function applyRender(data) {
 		? '⚠️ This record uses AFPDS keyword(s) not supported by the preview yet: ' + data.afpdsKeywords.join(', ') + '. What\'s shown below may be incomplete.'
 		: '';
 	afpdsWarning.style.display = data.afpdsKeywords.length > 0 ? '' : 'none';
+
+	// Program fields (&FIELD) placing something on the page, with the value each is drawn with;
+	// marked while any is still an example
+	const programValues = data.programValues;
+	const hasExamples = programValues.some(field => field.example);
+	programValuesBtn.style.display = programValues.length > 0 ? '' : 'none';
+	programValuesBtn.classList.toggle('pf-has-examples', hasExamples);
+	programValuesBtn.textContent = '📐 Program values: ' + programValues
+		.map(field => '&' + field.name + ' ' + field.value + (field.example ? ' (example)' : '')).join(', ');
+	programValuesBtn.title = 'The program sets these fields when it runs; the page is drawn with these values'
+		+ (hasExamples ? ', some of them examples' : '') + '. Click to change them (saved for this source)';
 
 	// What's on the page, and its size
 	info.textContent = data.sequence.length > 0 ? 'Sequence of ' + data.sequence.length + ' records' : data.recordName;

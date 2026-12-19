@@ -23,8 +23,8 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { collectAfpdsShapes, findPosition, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
-import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
+import { collectAfpdsShapes, findPosition, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup, getStoredProgramValues, saveProgramValues } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
  * standard wide computer paper — both just starting points, editable in the toolbar). */
@@ -564,6 +564,18 @@ function buildSelectionLabel(item: PageItem | undefined): string {
  * resolveFlowModePositions computed once at parse time assuming everything unconditionally
  * applies.
  */
+/**
+ * The values saved for the program fields of the source being previewed, and its unit: what
+ * POSITION, BOX and LINE measures from a program field (&FIELD) are drawn with (see
+ * valuesOfRecord). Set by the preview when it loads a source's page setup, or they change.
+ */
+const programValueState: { saved: ProgramValues; uom: string } = { saved: {}, uom: DEFAULT_UOM };
+
+/** The values a record's program fields are drawn with: saved ones, else examples. */
+function valuesOfRecord(elements: PrtfElement[], recordName: string): { values: ProgramValues; examples: string[] } {
+	return recordProgramValues(programFieldsOfRecord(elements, recordName), programValueState.saved, programValueState.uom);
+};
+
 export function collectPageItems(elements: PrtfElement[], recordName: string, activeIndicators: Set<number> = new Set()): PageItem[] {
 	const record = elements.find((el): el is PrtfRecord => el.kind === 'record' && el.name === recordName);
 	if (!record) {return [];};
@@ -636,8 +648,9 @@ function positionRecordEntry(
 	// its line-by-line flow; it doesn't move the current line either. One whose place comes from
 	// a program field can't be drawn (it stays in the AFPDS warning).
 	const recordItems: (PrtfField | PrtfConstant)[] = [];
+	const { values } = valuesOfRecord(elements, record.name);
 	for (const item of allItems) {
-		const position = findPosition(item.attributes ?? [], isAttributeActive);
+		const position = findPosition(item.attributes ?? [], isAttributeActive, values);
 		if (position === undefined) {
 			recordItems.push(item);
 			continue;
@@ -1250,6 +1263,9 @@ export class RecordPreviewPanel {
 			case 'openPageSetup':
 				await this.showPageSetupMenu();
 				break;
+			case 'openProgramValues':
+				await this.showProgramValuesMenu();
+				break;
 			case 'setSequence':
 				this.sequence = Array.isArray(message.items)
 					? message.items
@@ -1508,6 +1524,11 @@ export class RecordPreviewPanel {
 		const actions: ActionItem[] = [
 			{ label: '$(symbol-color) Attributes...', description: describeAttributes(record.attributes, RECORD_ATTRIBUTE_KINDS), run: () => editRecordAttributes(record) },
 			{ label: '$(fold) Spacing...', description: describeSpacing(record.attributes), run: () => editRecordSpacing(record) },
+			...(programFieldsOfRecord(this.elements, record.name).length > 0 ? [{
+				label: '$(symbol-variable) Program values...',
+				description: describeProgramValues(valuesOfRecord(this.elements, record.name)),
+				run: () => this.showProgramValuesMenu(record.name)
+			}] : []),
 			{ label: '$(edit) Rename...', run: async () => {
 				await vscode.commands.executeCommand('prtf-edit.rename-record', node);
 				// Keep showing it under its new name: it's still the record on that line
@@ -1653,6 +1674,71 @@ export class RecordPreviewPanel {
 		};
 	};
 
+	/**
+	 * The "Program values" menu: the program fields (&FIELD) the record takes a BOX, LINE or
+	 * POSITION measure from, each with the value it's drawn with. Choosing one asks for the value
+	 * the program would set, saved for the source by field name (in VS Code, not in the source),
+	 * so every record using it gets it; until it's given one, an example is used.
+	 */
+	private async showProgramValuesMenu(recordName = this.recordName): Promise<void> {
+		type Entry = vscode.QuickPickItem & { id?: string };
+		const source = ExtensionState.lastPrtfDocument?.uri;
+		if (!source) {return;};
+		const unit = this.uom === '*CM' ? 'cm' : 'in';
+		const max = this.uom === '*CM' ? 57.79 : 22.75;
+		let lastId: string | undefined;
+		for (;;) {
+			const names = programFieldsOfRecord(this.elements, recordName);
+			if (names.length === 0) {
+				vscode.window.showInformationMessage(`Record ${recordName} takes no BOX, LINE or POSITION measure from a program field.`);
+				return;
+			};
+			const { values, examples } = valuesOfRecord(this.elements, recordName);
+			const entries: Entry[] = names.map(name => ({
+				id: name,
+				label: `&${name}`,
+				description: `${values[name]} ${unit}${examples.includes(name) ? ' — example' : ''}`
+			}));
+			const savedHere = names.filter(name => !examples.includes(name));
+			if (savedHere.length > 0) {
+				entries.push({ label: '', kind: vscode.QuickPickItemKind.Separator },
+					{ id: '*clear', label: 'Back to examples', description: `forget the values of ${savedHere.map(n => '&' + n).join(', ')}` });
+			};
+			const choice = await pickEntry(entries, lastId, `Program values — ${recordName}`,
+				'The values the program sets when it runs, to place the record as it would print (saved for this source, in VS Code, not in the source)');
+			if (!choice?.id) {return;};
+			lastId = choice.id;
+
+			const saved = getStoredProgramValues(source);
+			if (choice.id === '*clear') {
+				savedHere.forEach(name => delete saved[name]);
+				lastId = undefined;
+			} else {
+				const name = choice.id;
+				const text = await vscode.window.showInputBox({
+					title: `&${name}`,
+					value: examples.includes(name) ? '' : String(values[name]),
+					placeHolder: `${values[name]} (example)`,
+					prompt: `The value the program sets, in ${this.uom === '*CM' ? 'centimeters' : 'inches'} (${this.uom}), from 0 to ${max}. Saved for every record of this source that uses &${name}. Empty: back to an example.`,
+					validateInput: value => {
+						if (value.trim() === '') {return undefined;};
+						const n = Number(value.trim().replace(',', '.'));
+						return Number.isFinite(n) && n >= 0 && n <= max ? undefined : `A measure from 0 to ${max}`;
+					}
+				});
+				if (text === undefined) {continue;};
+				if (text.trim() === '') {
+					delete saved[name];
+				} else {
+					saved[name] = Number(text.trim().replace(',', '.'));
+				};
+			};
+			await saveProgramValues(source, saved);
+			programValueState.saved = saved;
+			this.render();
+		};
+	};
+
 	/** The page setup in use. */
 	private get pageSetup(): PageSetup {
 		return { devtype: this.devtype, rows: this.rows, cols: this.cols, overflow: this.overflowLine, lpi: this.lpi, cpi: this.cpi, uom: this.uom };
@@ -1666,6 +1752,7 @@ export class RecordPreviewPanel {
 		this.lpi = setup.lpi;
 		this.cpi = setup.cpi;
 		this.uom = setup.uom;
+		programValueState.uom = setup.uom;
 	};
 
 	/** The page setup of a source with none saved: its PAGESIZE, or the size that fits everything
@@ -1688,6 +1775,7 @@ export class RecordPreviewPanel {
 		const stored = source ? getStoredPageSetup(source) : undefined;
 		this.applyPageSetup(stored ?? this.defaultPageSetup());
 		this.pageSetupSaved = Boolean(stored);
+		programValueState.saved = source ? getStoredProgramValues(source) : {};
 	};
 
 	private render(): void {
@@ -1724,22 +1812,25 @@ export class RecordPreviewPanel {
 		// BOX and LINE are drawn over the page (see renderAfpdsShapesHtml): they stay in that
 		// warning only when one of them can't be (a value from a program field, say).
 		const previewedRecord = records.find(r => r.name === this.recordName);
+		// A measure from a program field (&FIELD) is drawn with the value given for it, else an
+		// example: the toolbar says which are examples, to give them values
+		const recordValues = previewedRecord ? valuesOfRecord(this.elements, previewedRecord.name) : { values: {}, examples: [] };
 		const afpdsShapes = !composing && previewedRecord
-			? collectAfpdsShapes(previewedRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, liveIndicators), this.uom)
+			? collectAfpdsShapes(previewedRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, liveIndicators), this.uom, recordValues.values)
 			: { shapes: [], notDrawn: [] };
 		const unsupportedAfpdsKeywords = (!composing ? findUnsupportedAfpdsKeywordsInRecord(this.elements, this.recordName) : [])
 			.filter(keyword => (keyword !== 'BOX' && keyword !== 'LINE') || afpdsShapes.notDrawn.includes(keyword));
 		const overlayRecord = !composing && this.overlayRecordName ? records.find(r => r.name === this.overlayRecordName) : undefined;
 		const overlayShapes = overlayRecord
-			? collectAfpdsShapes(overlayRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, new Set()), this.uom).shapes
+			? collectAfpdsShapes(overlayRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, new Set()), this.uom, valuesOfRecord(this.elements, overlayRecord.name).values).shapes
 			: [];
 		const afpdsShapesHtml = renderAfpdsShapesHtml(overlayShapes, this.lpi, this.cpi, true)
 			+ renderAfpdsShapesHtml(afpdsShapes.shapes, this.lpi, this.cpi);
-		// A field placed with POSITION from a program field can't be drawn: POSITION stays in the
-		// warning then (any other is drawn, see renderPositionedItemsHtml)
+		// A field placed with a POSITION that isn't a measure can't be drawn: POSITION stays in
+		// the warning then (any other is drawn, see renderPositionedItemsHtml)
 		const unplacedPosition = previewedRecord !== undefined && this.elements.some(el =>
 			(el.kind === 'field' || el.kind === 'constant') && el.recordname === previewedRecord.name
-			&& findPosition(el.attributes ?? []) === 'program');
+			&& findPosition(el.attributes ?? [], undefined, recordValues.values) === 'program');
 		const afpdsWarningKeywords = unsupportedAfpdsKeywords.filter(keyword => keyword !== 'POSITION' || unplacedPosition);
 
 		// Record- and file-level spacing badges (see field/constant's own corner spacing arrow) — shown
@@ -1839,6 +1930,9 @@ export class RecordPreviewPanel {
 		return {
 			type: 'render',
 			afpdsKeywords: afpdsWarningKeywords,
+			// The record's program fields, each with the value it's drawn with and whether that's
+			// an example (none given for it yet)
+			programValues: !composing ? Object.entries(recordValues.values).map(([name, value]) => ({ name, value, example: recordValues.examples.includes(name) })) : [],
 			// Referenced fields of the whole source still pending (a warning in the toolbar)
 			pendingReferencedCount: getPendingReferencedFields(this.elements).length,
 			rows: this.rows,
@@ -1894,6 +1988,7 @@ export class RecordPreviewPanel {
 		<div id="toolbarRow1" class="toolbar-row">
 			<span id="info"></span>
 			<button id="pendingRefsBtn" style="display:none"></button>
+			<button id="programValuesBtn" style="display:none"></button>
 			<button id="focusModeBtn" title="Hide the source code editor to focus on the preview (tree view stays visible)">🗖 Focus</button>
 			<button id="configBtn" title="Configure the preview (decimal format, date separator)">⚙ Configuration</button>
 		</div>
@@ -2104,6 +2199,11 @@ async function askNumber(title: string, current: number, max: number): Promise<n
 		}
 	});
 	return text === undefined ? undefined : Number(text);
+};
+
+/** e.g. "&TOP 1.5, &BOTTOM 2 (example)" — a record's program fields and their values. */
+function describeProgramValues({ values, examples }: { values: ProgramValues; examples: string[] }): string {
+	return Object.entries(values).map(([name, value]) => `&${name} ${value}${examples.includes(name) ? ' (example)' : ''}`).join(', ');
 };
 
 /** Shows the Actions menu and runs the chosen entry. */
