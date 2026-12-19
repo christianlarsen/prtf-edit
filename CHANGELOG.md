@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **AFPDS `POSITION`** in the preview: a field placed with `POSITION` is shown at its exact place (in the page setup's unit, at its lines and characters per inch), its text's baseline at the measure given, as the spooled file prints it. It's selected like any other field, but not dragged.
 - With another record as Overlay, its `BOX` and `LINE` show too, dimmed, so a record of fields can be seen on its form.
 - **`FONT` for `POSITION`**: a field or constant placed with `POSITION` is drawn in its `FONT` (its own, else its record's), at its `*POINTSIZE` and in its typeface when the preview knows the font identifier (Helvetica, Times, Courier, Gothic... from IBM's font table), so a page of small proportional text looks as it prints instead of in the page's 10-CPI Courier. A uniformly spaced font prints at its pitch (120 / CPI points), as IBM documents.
+- **`FONT` on AFPDS and IPDS pages**: with the page setup's device type `*AFPDS`, `*AFPDSLINE` or `*IPDS`, fields and constants with a Line and Position are drawn in their `FONT` (its own, else its record's) too, from their first column, on their line. Lines stay as far apart as the LPI puts them, and each item keeps its columns, so selecting and dragging work as before. A field's placeholder is cut at the room it has on the page (a field placed with `POSITION`, at about its length in its own font), so it doesn't run over what follows it. On `*SCS` and the other device types, nothing changes.
 - **Program values**: a `BOX`, `LINE` or `POSITION` measured from a program field (`&FIELD`, which the program sets when it runs) is drawn too, with an example value. "📐 Program values: ..." above the page shows each field's value, marked while any is an example. Clicking it, or "Program values..." in the record's "⋮ Actions", gives each field the value the program would set; it's kept for the source in VS Code (not in the source), by field name, so every record using the field gets it.
 
 ### Changed
@@ -21,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 - A keyword continued on the next line with `+` (not only `-`) is read whole, as DDS allows.
 - A constant placed with `POSITION` (named `*NONE` in the name columns, its text on the next lines) is read as a constant, and placed on the page like a field with `POSITION`. It was read as a field called `*NONE`, 0 long, and not shown.
-- A `BOX` or `LINE` with `(*COLOR *RGB red green blue)` or `(*COLOR *CMYK ...)` is drawn in that color (it was drawn black).
+- A `BOX` or `LINE` with `(*COLOR *RGB red green blue)` or `(*COLOR *CMYK ...)` is drawn in that color (it was drawn black). Each value is a percentage, 0 to 100, as IBM's `COLOR` keyword gives them: `*RGB 95 95 95` is a very light grey.
 - The structure tree shows the `POSITION(...)` of a field or constant placed with it, instead of a line and position it doesn't have.
 
 ## [1.0.0] - 2026-12-17

@@ -161,20 +161,21 @@ function splitParameters(args: string): string[] {
 
 /**
  * A CSS color for a (*COLOR ...) parameter: a color name, *RGB red green blue or *CMYK cyan
- * magenta yellow black (each 0 to 255). Undefined for anything else (*CIELAB, *HIGHLIGHT), which
- * is drawn black.
+ * magenta yellow black — each a percentage, 0 to 100, as IBM's COLOR keyword gives them (*RGB 0 0
+ * 0 is black, 100 100 100 white). Undefined for anything else (*CIELAB, *HIGHLIGHT, which depends
+ * on the printer), which is drawn black.
  */
 function colorOf(parameters: string[]): string | undefined {
 	const group = parameters.find(p => p.startsWith('('));
 	const tokens = group?.replace(/^\(|\)$/g, '').trim().split(/\s+/).map(t => t.toUpperCase());
 	if (!tokens || tokens[0] !== '*COLOR') {return undefined;};
 	const levels = tokens.slice(2).map(Number);
-	const valid = (count: number) => levels.length === count && levels.every(n => Number.isInteger(n) && n >= 0 && n <= 255);
+	const valid = (count: number) => levels.length === count && levels.every(n => Number.isInteger(n) && n >= 0 && n <= 100);
 	if (tokens[1] === '*RGB' && valid(3)) {
-		return `rgb(${levels.join(', ')})`;
+		return `rgb(${levels.map(n => Math.round(n * 2.55)).join(', ')})`;
 	};
 	if (tokens[1] === '*CMYK' && valid(4)) {
-		const [c, m, y, k] = levels.map(n => n / 255);
+		const [c, m, y, k] = levels.map(n => n / 100);
 		const channel = (ink: number) => Math.round(255 * (1 - ink) * (1 - k));
 		return `rgb(${channel(c)}, ${channel(m)}, ${channel(y)})`;
 	};

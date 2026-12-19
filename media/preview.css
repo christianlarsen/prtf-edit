@@ -358,6 +358,24 @@ body {
 .pf-font-mono {
 	font-family: 'Courier New', Courier, monospace;
 }
+/* In the grid: drawn from the item's first column on the line's baseline, taking no room of its
+   own (no width, no height), over the same text in the page's font, hidden, that keeps its columns */
+.pf-font-text {
+	display: inline-block;
+	width: 0;
+	line-height: 0;
+	white-space: pre;
+}
+.pf-font-ghost {
+	visibility: hidden;
+}
+/* A field's placeholder in a FONT, cut at the room it has on the grid (its width, set inline);
+   clip-path cuts it across without moving its baseline, as overflow: hidden would */
+.pf-font-clip {
+	display: inline-block;
+	white-space: pre;
+	clip-path: inset(-2em 0 -2em 0);
+}
 .pf-afp-font.pf-bold {
 	font-weight: bold;
 }
