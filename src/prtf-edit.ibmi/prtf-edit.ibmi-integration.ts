@@ -363,3 +363,74 @@ export async function resolveDateSeparatorFormatFromSystem(): Promise<DateSepara
 	};
 	return mapped;
 };
+
+// ---- Page setup of a printer file already created ----
+
+/** The page attributes DSPFD gives for a printer file (outfile model QSYS/QAFDPRT). */
+export interface PrinterFileAttributes {
+	library: string;
+	/** Page length and width as rows and columns (PRFSZL/PRFSZW), -1 when only in PRPGLN/PRPGWD */
+	lengthRows: number;
+	widthCols: number;
+	/** Page length and width as CRTPRTF was given them: lines/positions, or inches/cm with *UOM */
+	pageLength: number;
+	pageWidth: number;
+	lpi: number;
+	cpi: number;
+	overflow: number;
+	/** PRFMM: R = *ROWCOL, U = *UOM */
+	measurement: string;
+	/** PRUNIT: I = *INCH, C = *CM */
+	unit: string;
+	/** PRDEVT in hex: 00 = *SCS, 01 = *IPDS, 02 = *AFPDS, 03 = *LINE, 04 = *AFPDSLINE, 05 = *USERASCII */
+	devtypeHex: string;
+};
+
+/**
+ * Reads the page attributes of the printer file `file`, looking for it first in `preferredLibrary`
+ * (the library of the source member, when there is one) and then in the connection's library
+ * list. Uses DSPFD to an outfile in QTEMP, in the same SQL job as the SELECT that reads it, so
+ * nothing is left in any library. Undefined when no printer file of that name is found.
+ */
+export async function readPrinterFileAttributes(file: string, preferredLibrary: string | undefined): Promise<PrinterFileAttributes | undefined> {
+	const connection = getIBMiConnection();
+	if (!connection) {
+		throw new Error('No active IBM i connection. Connect via the Code for i extension first.');
+	};
+	const name = file.trim().toUpperCase();
+	if (!/^[A-Z$#@][A-Z0-9$#@_.]{0,9}$/.test(name)) {
+		throw new Error(`'${file}' isn't a valid IBM i object name.`);
+	};
+	const preferred = preferredLibrary?.trim().toUpperCase();
+	const libraries = [...new Set([...(preferred && !preferred.startsWith('*') ? [preferred] : []), ...resolveSearchLibraries(connection, undefined)])];
+
+	for (const library of libraries) {
+		if (!/^[A-Z$#@][A-Z0-9$#@_.]{0,9}$/.test(library)) {continue;};
+		let rows: Record<string, string | number | null>[];
+		try {
+			rows = await connection.runSQL([
+				`CALL QSYS2.QCMDEXC('DSPFD FILE(${library}/${name}) TYPE(*ATR) OUTPUT(*OUTFILE) FILEATR(*PRTF) OUTFILE(QTEMP/PRTFEDTATR)')`,
+				'SELECT PRLIB, PRFSZL, PRFSZW, PRPGLN, PRPGWD, PRLPI, PRCPI, PROVRF, PRFMM, PRUNIT, HEX(PRDEVT) AS DEVT FROM QTEMP.PRTFEDTATR'
+			]);
+		} catch {
+			// Not in this library (or not a printer file): try the next one
+			continue;
+		};
+		const row = rows[0];
+		if (!row) {continue;};
+		return {
+			library: String(row.PRLIB ?? library).trim(),
+			lengthRows: Number(row.PRFSZL),
+			widthCols: Number(row.PRFSZW),
+			pageLength: Number(row.PRPGLN),
+			pageWidth: Number(row.PRPGWD),
+			lpi: Number(row.PRLPI),
+			cpi: Number(row.PRCPI),
+			overflow: Number(row.PROVRF),
+			measurement: String(row.PRFMM ?? '').trim().toUpperCase(),
+			unit: String(row.PRUNIT ?? '').trim().toUpperCase(),
+			devtypeHex: String(row.DEVT ?? '').trim().toUpperCase()
+		};
+	};
+	return undefined;
+};
