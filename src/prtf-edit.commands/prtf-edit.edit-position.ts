@@ -31,21 +31,31 @@ export function parsePositionInput(input: string, uom: string): { keyword: strin
 	};
 	const values: string[] = [];
 	for (const token of tokens) {
-		if (token.startsWith('&')) {
-			if (!/^&[A-Z$#@][A-Z0-9_$#@]{0,9}$/i.test(token)) {
-				return { error: `${token} isn't a field name: & and up to 10 characters` };
-			};
-			values.push(token.toUpperCase());
-			continue;
-		};
-		const text = token.replace(',', '.');
-		const value = Number(text);
-		if (!/^\d*\.?\d+$/.test(text) || value > max) {
-			return { error: `${token}: a measure from 0 to ${max} (${uom}), or a program field (&FIELD)` };
-		};
-		values.push(text);
+		const value = parseMeasureToken(token, uom, max);
+		if (typeof value !== 'string') {return value;};
+		values.push(value);
 	};
 	return { keyword: `POSITION(${values.join(' ')})` };
+};
+
+/**
+ * One measure of an AFPDS keyword (POSITION, BOX, LINE), as typed: a number from 0 to `max` in
+ * the file's unit (a decimal comma taken as a point), or a program field (&FIELD) the program
+ * sets, uppercased.
+ * @returns The value to write, or why it isn't valid
+ */
+export function parseMeasureToken(token: string, uom: string, max = maxPositionMeasure(uom)): string | { error: string } {
+	token = token.trim();
+	if (token.startsWith('&')) {
+		return /^&[A-Z$#@][A-Z0-9_$#@]{0,9}$/i.test(token)
+			? token.toUpperCase()
+			: { error: `${token} isn't a field name: & and up to 10 characters` };
+	};
+	const text = token.replace(',', '.');
+	if (!/^\d*\.?\d+$/.test(text) || Number(text) > max) {
+		return { error: `${token || '(empty)'}: a measure from 0 to ${max} (${uom}), or a program field (&FIELD)` };
+	};
+	return text;
 };
 
 /** What's inside a field's or constant's POSITION(...), as written; undefined when it has none. */
