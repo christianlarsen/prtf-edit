@@ -87,6 +87,31 @@ export async function forgetPageSetup(source: vscode.Uri): Promise<void> {
 	await ExtensionState.context.globalState.update(STORAGE_KEY, all);
 };
 
+const PROGRAM_VALUES_KEY = 'prtf-edit.programValues';
+
+type StoredProgramValues = { [sourceKey: string]: { [fieldName: string]: number } };
+
+/**
+ * The values saved for a source's program fields (&FIELD in BOX, LINE and POSITION), by field
+ * name in uppercase, in the file's unit. Kept in VS Code, like the page setup, not in the source.
+ */
+export function getStoredProgramValues(source: vscode.Uri): { [fieldName: string]: number } {
+	const all = ExtensionState.context?.globalState.get<StoredProgramValues>(PROGRAM_VALUES_KEY) ?? {};
+	return { ...(all[pageSetupSourceKey(source)] ?? {}) };
+};
+
+/** Saves the values of a source's program fields; none left forgets them. */
+export async function saveProgramValues(source: vscode.Uri, values: { [fieldName: string]: number }): Promise<void> {
+	const all = { ...(ExtensionState.context?.globalState.get<StoredProgramValues>(PROGRAM_VALUES_KEY) ?? {}) };
+	const key = pageSetupSourceKey(source);
+	if (Object.keys(values).length > 0) {
+		all[key] = values;
+	} else {
+		delete all[key];
+	};
+	await ExtensionState.context.globalState.update(PROGRAM_VALUES_KEY, all);
+};
+
 /** The setup used while none is saved: the given size, overflow at its last line, *SCS, 6 LPI, 10 CPI, *INCH. */
 export function defaultPageSetup(rows: number, cols: number): PageSetup {
 	return { devtype: DEFAULT_DEVTYPE, rows, cols, overflow: rows, lpi: DEFAULT_LPI, cpi: DEFAULT_CPI, uom: DEFAULT_UOM };

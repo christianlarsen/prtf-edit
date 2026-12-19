@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { collectPageItems } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 import { srcLine, source, recordNamed, useDefaultSettings } from './prtf-edit.test-helpers';
 
@@ -131,9 +131,60 @@ suite('AFPDS: POSITION', () => {
 
 	test('a field placed with POSITION is on the page outside the grid, with its edited width', () => {
 		const items = collectPageItems(parseDocument(record), 'TITLE');
-		assert.deepStrictEqual(items.map(it => it.name ?? it.text), ['HEADTXT', 'AMOUNT', 'Total:']);
+		assert.deepStrictEqual(items.map(it => it.name ?? it.text), ['HEADTXT', 'AMOUNT', 'WHERE', 'Total:']);
 		const amount = items.find(it => it.name === 'AMOUNT')!;
 		assert.deepStrictEqual(amount.afpPosition, { down: 9.8, across: 5.3, text: 'POSITION(9.8 5.3)' });
 		assert.strictEqual(amount.text.length, 13);
+	});
+});
+
+suite('AFPDS: program values', () => {
+	let restore: () => void;
+	suiteSetup(() => { restore = useDefaultSettings(); });
+	suiteTeardown(() => restore());
+
+	const records = source(
+		srcLine({ 17: 'R', 19: 'GRID' }),
+		srcLine({ 45: 'BOX(&TOP 0.5 &BOTTOM 7.5 0.01)' }),
+		srcLine({ 45: 'LINE(&TOP 3.0 &BOTTOM *VRT 0.01)' }),
+		srcLine({ 19: 'TOP', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' }),
+		srcLine({ 19: 'BOTTOM', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' }),
+		srcLine({ 17: 'R', 19: 'ROW' }),
+		srcLine({ 19: '*NONE' }),
+		srcLine({ 45: "'Item'" }),
+		srcLine({ 45: 'POSITION(&ROWY 0.6)' }),
+		srcLine({ 19: 'ROWY', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' })
+	);
+
+	test('the program fields a record places something with, each once', () => {
+		const elements = parseDocument(records);
+		assert.deepStrictEqual(programFieldsOfRecord(elements, 'GRID'), ['TOP', 'BOTTOM']);
+		assert.deepStrictEqual(programFieldsOfRecord(elements, 'ROW'), ['ROWY']);
+	});
+
+	test('saved values are used; the others get examples down the page', () => {
+		assert.deepStrictEqual(recordProgramValues(['TOP', 'BOTTOM'], {}, '*INCH'), { values: { TOP: 1, BOTTOM: 1.25 }, examples: ['TOP', 'BOTTOM'] });
+		assert.deepStrictEqual(recordProgramValues(['TOP', 'BOTTOM'], { TOP: 3 }, '*INCH'), { values: { TOP: 3, BOTTOM: 1 }, examples: ['BOTTOM'] });
+		assert.deepStrictEqual(recordProgramValues(['TOP'], {}, '*CM').values, { TOP: 2.5 });
+	});
+
+	test('a box and a line from program fields are drawn with their values', () => {
+		const record = parseDocument(records).find(el => el.kind === 'record' && el.name === 'GRID')!;
+		const { shapes, notDrawn } = collectAfpdsShapes((record as any).attributes, () => true, '*INCH', { TOP: 2, BOTTOM: 3 });
+		assert.deepStrictEqual(notDrawn, []);
+		assert.deepStrictEqual(shapes[0].rects[0], { top: 2, left: 0.5, height: { inches: 0.01 }, width: 7 });
+		assert.deepStrictEqual(shapes[1].rects[0], { top: 2, left: 3, height: 3, width: { inches: 0.01 } });
+		assert.ok(shapes[0].text.includes('&TOP'), 'the keyword is kept as written');
+	});
+
+	test('a POSITION from a program field is placed with its value', () => {
+		const attributes = [{ kind: 'attribute' as const, lineIndex: 0, value: 'POSITION(&ROWY 0.6)' }];
+		assert.deepStrictEqual(findPosition(attributes, undefined, { ROWY: 4.2 }), { down: 4.2, across: 0.6, text: 'POSITION(&ROWY 0.6)' });
+		assert.strictEqual(findPosition(attributes, undefined, {}), 'program');
+	});
+
+	test('the preview places it with an example until a value is given', () => {
+		const items = collectPageItems(parseDocument(records), 'ROW');
+		assert.deepStrictEqual(items.map(it => [it.text, it.afpPosition?.down]), [['Item', 1]]);
 	});
 });

@@ -382,7 +382,8 @@ body {
 	background: #fff1dc;
 	outline: 1px dashed #b35c00;
 }
-#pendingRefsBtn {
+#pendingRefsBtn,
+#programValuesBtn.pf-has-examples {
 	color: #856404;
 	background: #fff3cd;
 	border-color: #e0c36a;

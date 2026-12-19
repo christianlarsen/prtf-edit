@@ -4,7 +4,79 @@
 	prtf-edit.afpds-shapes.ts
 */
 
-import { PrtfAttribute } from '../prtf-edit.model/prtf-edit.model';
+import { PrtfAttribute, PrtfElement } from '../prtf-edit.model/prtf-edit.model';
+
+/**
+ * Values for the program fields (&FIELD) that BOX, LINE and POSITION take a measure from, by
+ * field name in uppercase, in the file's unit (UOM). The program sets them when it runs; the
+ * preview uses ones given for it, or examples.
+ */
+export type ProgramValues = Record<string, number>;
+
+/** A program field in a keyword's parameters: & and its name. */
+const PROGRAM_FIELD = /&([A-Z0-9_#$@]+)/gi;
+
+/** `args` with each program field that has a value in `values` replaced by it. */
+function withProgramValues(args: string, values: ProgramValues | undefined): string {
+	if (!values) {return args;};
+	return args.replace(PROGRAM_FIELD, (whole, name: string) => {
+		const value = values[name.toUpperCase()];
+		return value !== undefined ? String(value) : whole;
+	});
+};
+
+/** The program fields in a keyword's text, in uppercase, in order. */
+function programFieldsIn(text: string): string[] {
+	return [...text.matchAll(PROGRAM_FIELD)].map(match => match[1].toUpperCase());
+};
+
+/**
+ * The program fields a record places something with: in its BOX and LINE, and in the POSITION of
+ * its fields and constants. Each once, in source order.
+ */
+export function programFieldsOfRecord(elements: PrtfElement[], recordName: string): string[] {
+	const names = new Set<string>();
+	for (const el of elements) {
+		if (el.kind === 'record' && el.name === recordName) {
+			for (const attr of el.attributes ?? []) {
+				for (const found of findShapeKeywords(attr.value)) {
+					programFieldsIn(found.args).forEach(name => names.add(name));
+				};
+			};
+		};
+		if ((el.kind === 'field' || el.kind === 'constant') && el.recordname === recordName) {
+			for (const attr of el.attributes ?? []) {
+				const position = attr.value.match(/(?:^|[\s)])POSITION\(([^)]*)\)/i);
+				if (position) {programFieldsIn(position[1]).forEach(name => names.add(name));};
+			};
+		};
+	};
+	return [...names];
+};
+
+/**
+ * The values a record's program fields are drawn with: the ones saved for the source, and an
+ * example for each of the others — from 1 inch (2.5 cm) down the page, a quarter of an inch
+ * (0.6 cm) apart in the order they're first used, so a box from &TOP to &BOTTOM has a height.
+ * @param names - The record's program fields, in order (see programFieldsOfRecord)
+ * @param saved - The values saved for the source
+ * @param uom - The file's unit of measure, *INCH or *CM
+ * @returns The values, and which of the names are examples
+ */
+export function recordProgramValues(names: string[], saved: ProgramValues, uom: string): { values: ProgramValues; examples: string[] } {
+	const [start, step] = uom === '*CM' ? [2.5, 0.6] : [1, 0.25];
+	const values: ProgramValues = {};
+	const examples: string[] = [];
+	for (const name of names) {
+		if (saved[name] !== undefined) {
+			values[name] = saved[name];
+		} else {
+			values[name] = Math.round((start + step * examples.length) * 1000) / 1000;
+			examples.push(name);
+		};
+	};
+	return { values, examples };
+};
 
 /**
  * A line width: a measure (in inches), or one of the special widths, which the preview draws a
@@ -110,11 +182,13 @@ function colorOf(parameters: string[]): string | undefined {
 };
 
 /**
- * Reads one BOX or LINE: undefined when it can't be drawn — a value from a program field (&FIELD),
- * or a parameter missing or not valid.
+ * Reads one BOX or LINE: undefined when it can't be drawn — a value from a program field (&FIELD)
+ * with no value given for it, or a parameter missing or not valid.
  * @param toInches - Turns a measure in the file's unit (UOM) into inches
+ * @param values - Values for its program fields
  */
-export function parseShape(keyword: 'BOX' | 'LINE', text: string, args: string, lineIndex: number, toInches: (value: number) => number): AfpdsShape | undefined {
+export function parseShape(keyword: 'BOX' | 'LINE', text: string, args: string, lineIndex: number, toInches: (value: number) => number, values?: ProgramValues): AfpdsShape | undefined {
+	args = withProgramValues(args, values);
 	if (args.includes('&')) {return undefined;};
 	const parameters = splitParameters(args);
 	const measure = (token: string | undefined): number | undefined => {
@@ -175,14 +249,15 @@ export function parseShape(keyword: 'BOX' | 'LINE', text: string, args: string, 
  * can't (from a program field, or not valid) by keyword name.
  * @param isActive - Whether an attribute's option indicators let it apply
  * @param uom - The file's unit of measure, *INCH or *CM
+ * @param values - Values for the program fields they take a measure from
  */
-export function collectAfpdsShapes(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean, uom: string): { shapes: AfpdsShape[]; notDrawn: string[] } {
+export function collectAfpdsShapes(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean, uom: string, values?: ProgramValues): { shapes: AfpdsShape[]; notDrawn: string[] } {
 	const toInches = (value: number) => uom === '*CM' ? value / 2.54 : value;
 	const shapes: AfpdsShape[] = [];
 	const notDrawn = new Set<string>();
 	for (const attr of attributes) {
 		for (const found of findShapeKeywords(attr.value)) {
-			const shape = parseShape(found.keyword, found.text, found.args, attr.lineIndex, toInches);
+			const shape = parseShape(found.keyword, found.text, found.args, attr.lineIndex, toInches, values);
 			if (!shape) {
 				notDrawn.add(found.keyword);
 				continue;
@@ -203,18 +278,17 @@ export interface AfpdsPosition {
 
 /**
  * The POSITION keyword among a field's attributes: its measures; 'program' when they can't be
- * known here — from a program field (&FIELD, known only when the program runs), or not a number;
- * undefined when there's none.
+ * known here — from a program field (&FIELD, known only when the program runs) with no value
+ * given for it, or not a number; undefined when there's none.
  * @param isActive - Whether an attribute's option indicators let it apply
+ * @param values - Values for its program fields
  */
-export function findPosition(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean = () => true): AfpdsPosition | 'program' | undefined {
+export function findPosition(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean = () => true, values?: ProgramValues): AfpdsPosition | 'program' | undefined {
 	for (const attr of attributes) {
 		if (!isActive(attr)) {continue;};
 		const match = attr.value.match(/(?:^|[\s)])POSITION\(\s*([^\s)]+)\s+([^\s)]+)\s*\)/i);
 		if (!match) {continue;};
-		if (match[1].startsWith('&') || match[2].startsWith('&')) {return 'program';};
-		const down = Number(match[1]);
-		const across = Number(match[2]);
+		const [down, across] = [match[1], match[2]].map(token => Number(withProgramValues(token, values)));
 		if (!Number.isFinite(down) || !Number.isFinite(across)) {return 'program';};
 		return { down, across, text: match[0].trim().replace(/^\)/, '') };
 	};
