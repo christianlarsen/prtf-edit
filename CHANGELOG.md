@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 - A keyword continued on the next line with `+` (not only `-`) is read whole, as DDS allows.
+- A constant placed with `POSITION` (named `*NONE` in the name columns, its text on the next lines) is read as a constant, and placed on the page like a field with `POSITION`. It was read as a field called `*NONE`, 0 long, and not shown.
+- A `BOX` or `LINE` with `(*COLOR *RGB red green blue)` or `(*COLOR *CMYK ...)` is drawn in that color (it was drawn black).
+- The structure tree shows the `POSITION(...)` of a field or constant placed with it, instead of a line and position it doesn't have.
 
 ## [1.0.0] - 2026-12-17
 

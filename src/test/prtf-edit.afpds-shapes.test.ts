@@ -45,9 +45,13 @@ suite('AFPDS shapes: BOX and LINE', () => {
 		assert.deepStrictEqual(parseShape('LINE', 'LINE', '3 4.25 6 *VRT 0.1 *LEFT', 0, inches)!.rects[0].width, { inches: 0.1, fromEnd: true });
 	});
 
-	test('a named color is kept; anything else is drawn black', () => {
-		assert.strictEqual(parseShape('BOX', 'BOX', '1 1 2 2 0.1 (*COLOR RED)', 0, inches)!.color, '#cc0000');
-		assert.strictEqual(parseShape('BOX', 'BOX', '1 1 2 2 0.1 (*COLOR *RGB 20 15 75)', 0, inches)!.color, undefined);
+	test('a color name, *RGB or *CMYK is kept; anything else is drawn black', () => {
+		const color = (args: string) => parseShape('BOX', 'BOX', args, 0, inches)!.color;
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR RED)'), '#cc0000');
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 95 95 95)'), 'rgb(95, 95, 95)');
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *CMYK 0 255 255 0)'), 'rgb(255, 0, 0)');
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *RGB 300 0 0)'), undefined);
+		assert.strictEqual(color('1 1 2 2 0.1 (*COLOR *CIELAB 50 0 0)'), undefined);
 	});
 
 	test('a value from a program field, or a missing parameter, is not drawn', () => {
@@ -100,6 +104,9 @@ suite('AFPDS: POSITION', () => {
 		srcLine({ 19: 'AMOUNT', 30: '    9', 35: 'S', 36: ' 2', 38: 'O', 45: 'POSITION(9.8 5.3)' }),
 		srcLine({ 45: 'EDTCDE(J)' }),
 		srcLine({ 19: 'WHERE', 30: '   10', 35: 'A', 38: 'O', 45: 'POSITION(&DOWN 2.0)' }),
+		srcLine({ 19: '*NONE' }),
+		srcLine({ 45: "'Total:'" }),
+		srcLine({ 45: 'POSITION(9.8 4.0)' }),
 		srcLine({ 19: 'DOWN', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' })
 	);
 
@@ -109,6 +116,14 @@ suite('AFPDS: POSITION', () => {
 		assert.deepStrictEqual(findPosition((field as any).attributes), { down: 1.4, across: 1.2, text: 'POSITION(1.4 1.2)' });
 	});
 
+	test('a constant placed with POSITION starts with the name *NONE', () => {
+		const elements = parseDocument(record);
+		const constant = elements.find(el => el.kind === 'constant')!;
+		assert.strictEqual(constant.name, "'Total:'");
+		assert.deepStrictEqual(findPosition((constant as any).attributes), { down: 9.8, across: 4, text: 'POSITION(9.8 4.0)' });
+		assert.ok(!elements.some(el => el.kind === 'field' && el.name === '*NONE'));
+	});
+
 	test('a place from a program field can not be known', () => {
 		assert.strictEqual(findPosition([{ kind: 'attribute', lineIndex: 0, value: 'POSITION(&DOWN 2.0)' }]), 'program');
 		assert.strictEqual(findPosition([{ kind: 'attribute', lineIndex: 0, value: 'EDTCDE(J)' }]), undefined);
@@ -116,7 +131,7 @@ suite('AFPDS: POSITION', () => {
 
 	test('a field placed with POSITION is on the page outside the grid, with its edited width', () => {
 		const items = collectPageItems(parseDocument(record), 'TITLE');
-		assert.deepStrictEqual(items.map(it => it.name), ['HEADTXT', 'AMOUNT']);
+		assert.deepStrictEqual(items.map(it => it.name ?? it.text), ['HEADTXT', 'AMOUNT', 'Total:']);
 		const amount = items.find(it => it.name === 'AMOUNT')!;
 		assert.deepStrictEqual(amount.afpPosition, { down: 9.8, across: 5.3, text: 'POSITION(9.8 5.3)' });
 		assert.strictEqual(amount.text.length, 13);

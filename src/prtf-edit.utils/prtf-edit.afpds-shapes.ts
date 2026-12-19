@@ -87,11 +87,26 @@ function splitParameters(args: string): string[] {
 	return parts;
 };
 
-/** A CSS color for a (*COLOR name) parameter; undefined for anything else (drawn black). */
+/**
+ * A CSS color for a (*COLOR ...) parameter: a color name, *RGB red green blue or *CMYK cyan
+ * magenta yellow black (each 0 to 255). Undefined for anything else (*CIELAB, *HIGHLIGHT), which
+ * is drawn black.
+ */
 function colorOf(parameters: string[]): string | undefined {
 	const group = parameters.find(p => p.startsWith('('));
-	const match = group?.match(/^\(\s*\*COLOR\s+([A-Z]{3})\s*\)$/i);
-	return match ? COLOR_NAMES[match[1].toUpperCase()] : undefined;
+	const tokens = group?.replace(/^\(|\)$/g, '').trim().split(/\s+/).map(t => t.toUpperCase());
+	if (!tokens || tokens[0] !== '*COLOR') {return undefined;};
+	const levels = tokens.slice(2).map(Number);
+	const valid = (count: number) => levels.length === count && levels.every(n => Number.isInteger(n) && n >= 0 && n <= 255);
+	if (tokens[1] === '*RGB' && valid(3)) {
+		return `rgb(${levels.join(', ')})`;
+	};
+	if (tokens[1] === '*CMYK' && valid(4)) {
+		const [c, m, y, k] = levels.map(n => n / 255);
+		const channel = (ink: number) => Math.round(255 * (1 - ink) * (1 - k));
+		return `rgb(${channel(c)}, ${channel(m)}, ${channel(y)})`;
+	};
+	return tokens.length === 2 ? COLOR_NAMES[tokens[1]] : undefined;
 };
 
 /**
