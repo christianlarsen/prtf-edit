@@ -1,7 +1,8 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { collectAfpdsShapes, findShapeKeywords, parseShape } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
-import { srcLine, source, recordNamed } from './prtf-edit.test-helpers';
+import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectPageItems } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
+import { srcLine, source, recordNamed, useDefaultSettings } from './prtf-edit.test-helpers';
 
 const inches = (value: number) => value;
 
@@ -85,5 +86,39 @@ suite('AFPDS shapes: BOX and LINE', () => {
 		const { shapes, notDrawn } = collectAfpdsShapes(recordNamed(elements, 'FRAME').attributes ?? [], attr => (attr.indicators ?? []).length === 0, '*INCH');
 		assert.strictEqual(shapes.length, 0);
 		assert.deepStrictEqual(notDrawn, ['BOX']);
+	});
+});
+
+suite('AFPDS: POSITION', () => {
+	let restore: () => void;
+	suiteSetup(() => { restore = useDefaultSettings(); });
+	suiteTeardown(() => restore());
+
+	const record = source(
+		srcLine({ 17: 'R', 19: 'TITLE' }),
+		srcLine({ 19: 'HEADTXT', 30: '   30', 35: 'A', 38: 'O', 45: 'POSITION(1.4 1.2)' }),
+		srcLine({ 19: 'AMOUNT', 30: '    9', 35: 'S', 36: ' 2', 38: 'O', 45: 'POSITION(9.8 5.3)' }),
+		srcLine({ 45: 'EDTCDE(J)' }),
+		srcLine({ 19: 'WHERE', 30: '   10', 35: 'A', 38: 'O', 45: 'POSITION(&DOWN 2.0)' }),
+		srcLine({ 19: 'DOWN', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' })
+	);
+
+	test('its two measures are read', () => {
+		const elements = parseDocument(record);
+		const field = elements.find(el => el.kind === 'field' && el.name === 'HEADTXT')!;
+		assert.deepStrictEqual(findPosition((field as any).attributes), { down: 1.4, across: 1.2, text: 'POSITION(1.4 1.2)' });
+	});
+
+	test('a place from a program field can not be known', () => {
+		assert.strictEqual(findPosition([{ kind: 'attribute', lineIndex: 0, value: 'POSITION(&DOWN 2.0)' }]), 'program');
+		assert.strictEqual(findPosition([{ kind: 'attribute', lineIndex: 0, value: 'EDTCDE(J)' }]), undefined);
+	});
+
+	test('a field placed with POSITION is on the page outside the grid, with its edited width', () => {
+		const items = collectPageItems(parseDocument(record), 'TITLE');
+		assert.deepStrictEqual(items.map(it => it.name), ['HEADTXT', 'AMOUNT']);
+		const amount = items.find(it => it.name === 'AMOUNT')!;
+		assert.deepStrictEqual(amount.afpPosition, { down: 9.8, across: 5.3, text: 'POSITION(9.8 5.3)' });
+		assert.strictEqual(amount.text.length, 13);
 	});
 });

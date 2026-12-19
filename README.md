@@ -50,7 +50,8 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
   - `COLOR`, `HIGHLIGHT` and `UNDERLINE`, at record and field level.
   - Records positioned with an explicit Line/Position, and "flow" records positioned with `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA`.
   - AFPDS boxes and lines (`BOX`, `LINE`) are drawn over the page, measured in the page setup's unit and placed at its lines and characters per inch, so they line up with the fields. Hover one for its keyword; click it to go to it in the source. One whose values come from program fields (`&FIELD`) can't be drawn.
-  - A record using an AFPDS-only keyword the preview can't draw yet (`GDF`, `OVERLAY`, `PAGSEG`, `POSITION`, `AFPRSC`, `BARCODE` — see **To Do** below) shows a warning banner instead of rendering as if that content weren't there. Whatever the preview does understand in the same record still renders underneath.
+  - Fields placed with `POSITION` (AFPDS) are shown at their exact place, their text's baseline at its measure as AFP prints it. They're selected like any other field, but not dragged (they have no line and position to rewrite). With another record as Overlay, its boxes and lines show too, dimmed, so a record of fields can be seen on its form.
+  - A record using an AFPDS-only keyword the preview can't draw yet (`GDF`, `OVERLAY`, `PAGSEG`, `AFPRSC`, `BARCODE` — see **To Do** below) shows a warning banner instead of rendering as if that content weren't there. Whatever the preview does understand in the same record still renders underneath.
 
 **Indicators**
   - "Indicators" turns indicators on and off, to see which fields, constants and keywords print — including how a conditioned `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA` shifts everything printed after it, and indicators used only on a record- or file-level keyword. Only shown when the record uses indicators.
@@ -157,7 +158,7 @@ This extension is under active development — some DDS keywords aren't supporte
 
 ## 📝 To Do
 
-- Wider keyword coverage — most of what's left is the large AFPDS-only graphics/resource surface (`POSITION` next, then `AFPRSC`, `GDF`, `OVERLAY`, `PAGSEG`, fonts, barcodes, DBCS), coming a step at a time.
+- Wider keyword coverage — most of what's left is the large AFPDS-only graphics/resource surface (`AFPRSC`, `GDF`, `OVERLAY`, `PAGSEG`, fonts, barcodes, DBCS), coming a step at a time.
 - Remaining printer-control keywords not yet editable from the tree: `PRTQLTY`, `LPI`, `CPI`, `DUPLEX`, `DRAWER`, `OUTBIN`, `CDEFNT`, `CHRSIZ`, `DFNCHR`, `FNTCHRSET`, `FONTNAME`, `CCSID`, and a handful of others.
 - Bug fixes as they turn up.
 - Many new features to come!

@@ -345,7 +345,8 @@ page.addEventListener('mousedown', e => {
 		// Nothing is draggable at all while composing a sequence (a rewritten line
 		// wouldn't map cleanly onto a single repeated occurrence) — never let this drag
 		// transition into a move, just a click-to-navigate.
-		locked: composeToggle.checked,
+		// So is one placed with POSITION (AFPDS): it has no Line/Position to rewrite.
+		locked: composeToggle.checked || el.dataset.fixed === '1',
 		// A flow-positioned item (SPACEB/SPACEA/SKIPB/SKIPA) has no Line entry to rewrite —
 		// the server adjusts its own SPACEB instead when this is set (see moveElement).
 		flow: el.dataset.flow === '1',
