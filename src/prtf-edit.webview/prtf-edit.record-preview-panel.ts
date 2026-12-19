@@ -23,7 +23,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { collectAfpdsShapes, findPosition, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, findPosition, findFont, AfpdsFont, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup, getStoredProgramValues, saveProgramValues } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
@@ -111,6 +111,9 @@ interface PageItem {
 	 * character grid (`row`/`col` are 0) — it's drawn over the page at its exact place instead, its
 	 * text's baseline at `down` (see renderPositionedItemsHtml). */
 	afpPosition?: AfpdsPosition;
+	/** For a field placed with POSITION: its FONT (or its record's), drawn at its typeface and
+	 * point size — see renderPositionedItemsHtml. */
+	afpFont?: AfpdsFont;
 	/** True for an item from the overlaid (background) record, not the one being previewed —
 	 * dimmed and non-interactive, a read-only reference layer to check against while editing the
 	 * active record. */
@@ -659,7 +662,8 @@ function positionRecordEntry(
 		const built = item.kind === 'field'
 			? buildFieldPageItem({ ...item, column: 0 }, 0, false, record.attributes, activeIndicators)
 			: buildConstantPageItem({ ...item, column: 0 }, 0, false, record.attributes, activeIndicators);
-		if (built) {items.push(tag({ ...built, afpPosition: position }));};
+		const font = findFont(item.attributes ?? [], isAttributeActive) ?? findFont(record.attributes ?? [], isAttributeActive);
+		if (built) {items.push(tag({ ...built, afpPosition: position, afpFont: font }));};
 	};
 	if (recordItems.length === 0) {return { items, endLine: startLine };};
 
@@ -2136,8 +2140,23 @@ function renderPositionedItemsHtml(items: PageItem[], lpi: number, cpi: number, 
 		const down = +(toInches(position.down) * lpi).toFixed(4);
 		const across = +(toInches(position.across) * cpi).toFixed(4);
 		const place = `top:calc(${down} * var(--pf-row) - var(--pf-baseline));left:calc(${across} * var(--pf-col))`;
-		return itemSpanHtml(item, escapeHtml(item.text), undefined, place);
+		return itemSpanHtml(item, fontTextHtml(item.text, item.afpFont, cpi), undefined, place);
 	}).join('');
+};
+
+/**
+ * A positioned item's text in its FONT: in its typeface when the preview knows it, and at its
+ * point size when one is given. The page's font is 1/CPI of an inch per character, 0.6 of its
+ * size, so a point (1/72 inch) is CPI × 0.6 / 72 of it: at 10 CPI, 12 points is the page's own
+ * size. The text stays on the line's baseline, where POSITION puts it.
+ */
+function fontTextHtml(text: string, font: AfpdsFont | undefined, cpi: number): string {
+	if (!font || (!font.typeface && !font.pointSize)) {return escapeHtml(text);};
+	const style = font.pointSize ? ` style="font-size:${+(font.pointSize * cpi * 0.6 / 72).toFixed(4)}em"` : '';
+	const typeface = font.typeface;
+	const cssClass = ['pf-afp-font', typeface ? `pf-font-${typeface.family}` : '', typeface?.bold ? 'pf-bold' : '', typeface?.italic ? 'pf-italic' : '']
+		.filter(Boolean).join(' ');
+	return `<span class="${cssClass}"${style}>${escapeHtml(text)}</span>`;
 };
 
 /**
