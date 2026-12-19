@@ -40,7 +40,7 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
 
 **Opening it**
   - Click the preview icon on a record in the tree, or the **"Preview (PRTF-edit)"** CodeLens above the record's `A` line in the source (shown next to any other extension's own "Preview" CodeLens, so both stay available).
-  - The record is drawn on a character grid at the size of the printer file's page.
+  - The record is drawn on a character grid at the size of the printer file's page, with the paper's proportions: a line is as high, next to a character's width, as the page setup's lines and characters per inch make it (at a high LPI, a little taller, so lines of text stay readable).
   - **"📄 Page setup..."** sets that page: device type, length and width, overflow line, lines and characters per inch, and the unit of measure of the AFPDS keywords (`*INCH` or `*CM`), the way `CRTPRTF` sets them. It's kept for each source in VS Code (the source isn't changed), so every printer file opens on its own page. Until one is saved, the default is the source's `PAGESIZE`, or the size that fits everything in it (at least 66×132), with `*SCS`, 6 LPI, 10 CPI and `*INCH`; "Reset to default" goes back to it.
   - With a connection, **"Read from IBM i"** takes the page setup from the printer file already created with the source's name (in the member's library, or else in the library list), and saves it for the source. It can still be changed afterwards.
 

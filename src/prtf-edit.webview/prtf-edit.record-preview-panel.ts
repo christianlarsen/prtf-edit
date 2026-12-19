@@ -1846,6 +1846,7 @@ export class RecordPreviewPanel {
 			overflowLine: this.overflowLine,
 			pageSetup: this.pageSetup,
 			pageSetupSaved: this.pageSetupSaved,
+			rowHeightEm: rowHeightEm(this.lpi, this.cpi),
 			focusModeActive: this.focusModeActive,
 			showRuler: this.showRuler,
 			fitToScreen: this.fitToScreen,
@@ -1985,6 +1986,16 @@ function describeIndicators(indicators: PrtfIndicator[] | undefined): string {
 
 /** One entry of the Actions menu: what it says and what it does (a separator does nothing). */
 type ActionItem = vscode.QuickPickItem & { run?: () => unknown };
+
+/**
+ * The height of a line of the page, in em of its font, for the page to have the paper's
+ * proportions: a line is 1/LPI inch high and a character 1/CPI wide, and Courier New's characters
+ * are 0.6em wide — so 0.6 x CPI / LPI (1 at 6 LPI and 10 CPI). Never under 0.75em, so lines of text
+ * don't run into each other at a high LPI (the page is a little taller than the paper then).
+ */
+export function rowHeightEm(lpi: number, cpi: number): number {
+	return Math.max(0.75, +(0.6 * cpi / lpi).toFixed(4));
+};
 
 /**
  * BOX and LINE drawn over the page, in a layer the size of its character grid: a measure in

@@ -242,7 +242,10 @@ body {
 	font-family: 'Courier New', monospace;
 	font-size: 13px;
 	white-space: pre;
-	line-height: 1.35;
+	/* The page's proportions are the paper's: a line is 1/LPI inch high and a character 1/CPI
+	   wide, so with Courier New's characters 0.6em wide a line is 0.6 x CPI / LPI em high (1 at 6 LPI
+	   and 10 CPI). Set by the script from the page setup (see rowHeightEm); 1.35 until then. */
+	line-height: var(--pf-line, 1.35);
 	padding: 4px 0;
 }
 /* Natural size must not depend on #pageScaleBox: that box is resized to the *scaled*
@@ -285,7 +288,7 @@ body {
 	flex-direction: column;
 	font-family: 'Courier New', monospace;
 	font-size: 13px;
-	line-height: 1.35;
+	line-height: var(--pf-line, 1.35);
 	white-space: pre;
 	padding: 4px 6px 4px 0;
 	text-align: right;
@@ -306,11 +309,12 @@ body {
    corner (inside .page's padding) in rows and characters — one row is the line height, one
    character 1ch of the page's monospace font — so they scale with it (see renderAfpdsShapesHtml). */
 .pf-afp-layer {
-	--pf-row: 1.35em;
+	--pf-row: calc(var(--pf-line, 1.35) * 1em);
 	--pf-col: 1ch;
-	/* How far down a grid line its text's baseline sits (Courier New: half the leading plus its
-	   ascent, in a 1.35em line) — a field placed with POSITION has its baseline at that measure */
-	--pf-baseline: 0.94em;
+	/* How far down a grid line its text's baseline sits (Courier New: half the leading, what the
+	   line has over the font's 1.1328em, plus its 0.8325em ascent) — a field placed with POSITION
+	   has its baseline at that measure */
+	--pf-baseline: calc((var(--pf-line, 1.35) - 1.1328) / 2 * 1em + 0.8325em);
 	position: absolute;
 	top: 4px;
 	left: 6px;

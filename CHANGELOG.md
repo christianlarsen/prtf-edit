@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **AFPDS `POSITION`** in the preview: a field placed with `POSITION` is shown at its exact place (in the page setup's unit, at its lines and characters per inch), its text's baseline at the measure given, as the spooled file prints it. It's selected like any other field, but not dragged. Only one placed from program fields (`&FIELD`) stays in the "AFPDS keywords" warning.
 - With another record as Overlay, its `BOX` and `LINE` show too, dimmed, so a record of fields can be seen on its form.
 
+### Changed
+- The preview's page has the paper's proportions: the height of a line follows the page setup's lines and characters per inch (at 6 LPI and 10 CPI, a line is as high as its font, not 1.35 times), so the page — and boxes, lines and `POSITION` fields on it — looks as it prints. At a high LPI it stays a little taller, so lines of text don't run into each other. The README's screenshot shows it.
+
 ### Fixed
 - A keyword continued on the next line with `+` (not only `-`) is read whole, as DDS allows.
 

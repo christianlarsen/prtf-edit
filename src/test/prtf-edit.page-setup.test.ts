@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { defaultPageSetup, normalizePageSetup, pageSetupSourceKey, pageSetupFromPrinterFile } from '../prtf-edit.utils/prtf-edit.page-setup';
 import { PrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
+import { rowHeightEm } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 
 suite('Page setup', () => {
 	const fallback = defaultPageSetup(66, 132);
@@ -91,5 +92,17 @@ suite('Page setup read from the IBM i', () => {
 
 	test('an unknown device type keeps the current one', () => {
 		assert.strictEqual(pageSetupFromPrinterFile({ ...created, devtypeHex: '09' }, { ...current, devtype: '*IPDS' }).devtype, '*IPDS');
+	});
+});
+
+suite('Page proportions', () => {
+	test('a line is as high as the paper says: 0.6 x CPI / LPI em', () => {
+		assert.strictEqual(rowHeightEm(6, 10), 1);
+		assert.strictEqual(rowHeightEm(6, 15), 1.5);
+		assert.strictEqual(rowHeightEm(8, 15), 1.125);
+	});
+
+	test('never so low that lines of text run into each other', () => {
+		assert.strictEqual(rowHeightEm(12, 10), 0.75);
 	});
 });
