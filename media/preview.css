@@ -308,6 +308,9 @@ body {
 .pf-afp-layer {
 	--pf-row: 1.35em;
 	--pf-col: 1ch;
+	/* How far down a grid line its text's baseline sits (Courier New: half the leading plus its
+	   ascent, in a 1.35em line) — a field placed with POSITION has its baseline at that measure */
+	--pf-baseline: 0.94em;
 	position: absolute;
 	top: 4px;
 	left: 6px;
@@ -323,6 +326,19 @@ body {
 }
 .pf-afp-shape:hover {
 	outline: 2px solid rgba(51, 122, 255, 0.5);
+}
+/* The overlay record's shapes and fields: dimmed (see .pf-overlay) and inert */
+.pf-afp-shape.pf-overlay,
+.pf-item.pf-afp-text.pf-overlay {
+	pointer-events: none;
+}
+/* A field placed with POSITION: one line of the grid's own font and height, at its exact place
+   (.pf-item.pf-afp-text, so it wins over .pf-item's own position: relative) */
+.pf-item.pf-afp-text {
+	position: absolute;
+	line-height: var(--pf-row);
+	white-space: pre;
+	pointer-events: auto;
 }
 .pf-item {
 	position: relative;

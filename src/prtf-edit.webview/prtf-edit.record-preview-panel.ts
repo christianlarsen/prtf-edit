@@ -23,7 +23,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { collectAfpdsShapes, AfpdsShape, ShapeRect, ShapeWidth } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, findPosition, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
@@ -107,6 +107,10 @@ interface PageItem {
 	 * CMYK/CIELAB/Highlight color models are device-calibrated values with no simple mapping, so
 	 * those render in the default color (see getColor). */
 	color?: string;
+	/** For a field placed with POSITION (AFPDS): where, in the file's unit. It has no place in the
+	 * character grid (`row`/`col` are 0) — it's drawn over the page at its exact place instead, its
+	 * text's baseline at `down` (see renderPositionedItemsHtml). */
+	afpPosition?: AfpdsPosition;
 	/** True for an item from the overlaid (background) record, not the one being previewed —
 	 * dimmed and non-interactive, a read-only reference layer to check against while editing the
 	 * active record. */
@@ -528,12 +532,13 @@ function buildConstantPageItem(constant: PrtfConstant, rowOverride: number | und
  */
 function buildSelectionLabel(item: PageItem | undefined): string {
 	if (!item) {return '';};
+	const place = item.afpPosition ? item.afpPosition.text : `Pos= ${item.row}, ${item.col}`;
 	if (item.kind === 'constant') {
 		// A bare system-keyword constant (DATE/TIME/PAGNBR) has a real name worth showing, same as
 		// a field — a plain literal constant doesn't (its DDS "name" is just its own printed text).
 		return item.name
-			? `${item.name} — Pos= ${item.row}, ${item.col}, width ${item.text.length}`
-			: `1 constant selected — Pos= ${item.row}, ${item.col}, width ${item.text.length}`;
+			? `${item.name} — ${place}, width ${item.text.length}`
+			: `1 constant selected — ${place}, width ${item.text.length}`;
 	};
 	// Whether a referenced field still depends on the field it refers to
 	const reference = item.reference === 'pending' ? ' — referenced, not resolved'
@@ -542,10 +547,10 @@ function buildSelectionLabel(item: PageItem | undefined): string {
 		: '';
 	if (item.reference === 'pending' && !item.length) {
 		// Its length isn't known until it's resolved
-		return `${item.name} — Pos= ${item.row}, ${item.col}${reference}`;
+		return `${item.name} — ${place}${reference}`;
 	};
 	const size = item.decimals ? `${item.length},${item.decimals}` : `${item.length}`;
-	return `${item.name} (${size}) — Pos= ${item.row}, ${item.col}${reference}`;
+	return `${item.name} (${size}) — ${place}${reference}`;
 };
 
 /**
@@ -617,16 +622,33 @@ function positionRecordEntry(
 	tagOverlay: boolean,
 	activeIndicators: Set<number>
 ): { items: PageItem[]; endLine: number } {
-	const recordItems = elements
+	const isAttributeActive = (attr: PrtfAttribute) => isItemDisplayed(attr.indicators, activeIndicators);
+	const allItems = elements
 		.filter((el): el is PrtfField | PrtfConstant => (el.kind === 'field' || el.kind === 'constant') && el.recordname === record.name)
 		.filter(el => isItemDisplayed(el.indicators, activeIndicators))
 		.sort((a, b) => a.lineIndex - b.lineIndex);
-	if (recordItems.length === 0) {return { items: [], endLine: startLine };};
 
 	const items: PageItem[] = [];
 	let currentLine = startLine;
 	const tag = (item: PageItem): PageItem => tagOverlay ? { ...item, overlay: true } : item;
-	const isAttributeActive = (attr: PrtfAttribute) => isItemDisplayed(attr.indicators, activeIndicators);
+
+	// Placed with POSITION (AFPDS): at an exact place on the page, outside the character grid and
+	// its line-by-line flow; it doesn't move the current line either. One whose place comes from
+	// a program field can't be drawn (it stays in the AFPDS warning).
+	const recordItems: (PrtfField | PrtfConstant)[] = [];
+	for (const item of allItems) {
+		const position = findPosition(item.attributes ?? [], isAttributeActive);
+		if (position === undefined) {
+			recordItems.push(item);
+			continue;
+		};
+		if (position === 'program' || (item.kind === 'field' && item.programToSystem)) {continue;};
+		const built = item.kind === 'field'
+			? buildFieldPageItem({ ...item, column: 0 }, 0, false, record.attributes, activeIndicators)
+			: buildConstantPageItem({ ...item, column: 0 }, 0, false, record.attributes, activeIndicators);
+		if (built) {items.push(tag({ ...built, afpPosition: position }));};
+	};
+	if (recordItems.length === 0) {return { items, endLine: startLine };};
 
 	if (recordItems.every(item => item.positionSource !== 'explicit')) {
 		// A file-level SKIPB/SKIPA (the only two spacing keywords valid at that level) applies
@@ -928,45 +950,59 @@ function renderLineHtml(charLine: string, ownerLine: (number | undefined)[], sta
 		if (owner !== undefined) {
 			const item = items[owner];
 			const isStacked = !item.overlay && stack.length > 1;
-			const stackNames = isStacked ? stack.map(idx => items[idx].name ?? items[idx].text).join(', ') : '';
-			const baseTitle = item.title ?? '';
-			const stackedTitle = isStacked
-				? `${baseTitle ? baseTitle + ' — ' : ''}${stack.length} items share this position (${stackNames}) — click again to cycle through them`
-				: baseTitle;
-			const titleAttr = stackedTitle ? ` title="${escapeHtml(stackedTitle)}"` : '';
-			const flowAttr = item.flowPositioned ? ' data-flow="1"' : '';
-			const lineAttr = item.overlay ? '' : ` data-line="${item.lineIndex}"`;
-			const stackAttr = isStacked ? ` data-stack="${stack.map(idx => items[idx].lineIndex).join(',')}"` : '';
-			const spacingAttr = (!item.overlay && item.spacing && item.spacing.length > 0)
-				? ` data-spacing="${escapeHtml(JSON.stringify(item.spacing)).replace(/"/g, '&quot;')}"`
-				: '';
-			const kindAttr = item.overlay ? '' : ` data-kind="${item.kind}"`;
-			const attrsAttr = (!item.overlay && item.attrs && item.attrs.length > 0)
-				? ` data-attrs="${escapeHtml(JSON.stringify(item.attrs)).replace(/"/g, '&quot;')}"`
-				: '';
-			// Only spacing is marked for now — indicators/attributes still computed in item.flags.
-			// An arrow says where the spacing lands: ↑ before the item (SKIPB/SPACEB), ↓ after it
-			// (SPACEA/SKIPA), ↕ both.
-			const spacingBefore = item.spacing?.some(sp => sp.keyword.endsWith('B')) ?? false;
-			const spacingAfter = item.spacing?.some(sp => sp.keyword.endsWith('A')) ?? false;
-			const flagsLabel = item.overlay ? '' : (spacingBefore && spacingAfter ? '↕' : spacingBefore ? '↑' : spacingAfter ? '↓' : '');
-			const flagsAttr = flagsLabel ? ` data-flags="${flagsLabel}"` : '';
-			const styleAttr = item.color ? ` style="color:${item.color}"` : '';
-			const cssClass = [
-				'pf-item',
-				item.underline ? 'pf-underline' : '',
-				item.bold ? 'pf-bold' : '',
-				item.overlay ? 'pf-overlay' : '',
-				item.reference === 'pending' ? 'pf-ref-pending' : '',
-				isStacked ? 'pf-stacked' : ''
-			].filter(Boolean).join(' ');
-			html += `<span class="${cssClass}"${lineAttr}${flowAttr}${stackAttr}${kindAttr}${spacingAttr}${attrsAttr}${flagsAttr}${titleAttr}${styleAttr}>${segment}</span>`;
+			html += itemSpanHtml(item, segment, isStacked ? stack.map(idx => items[idx]) : undefined);
 		} else {
 			html += segment;
 		};
 		i = j;
 	};
 	return html || '&nbsp;';
+};
+
+/**
+ * One field's or constant's <span> on the page, with what the script needs to select it, edit its
+ * keywords and show its markers — none of it for an overlay item (see renderLineHtml).
+ * @param stack - The interactive items sharing its cell, when two or more do (see pf-stacked)
+ * @param place - For an item drawn over the grid (POSITION): its inline position style
+ */
+function itemSpanHtml(item: PageItem, contentHtml: string, stack?: PageItem[], place?: string): string {
+	const stackNames = stack ? stack.map(it => it.name ?? it.text).join(', ') : '';
+	const baseTitle = item.title ?? '';
+	const stackedTitle = stack
+		? `${baseTitle ? baseTitle + ' — ' : ''}${stack.length} items share this position (${stackNames}) — click again to cycle through them`
+		: baseTitle;
+	const titleAttr = stackedTitle ? ` title="${escapeHtml(stackedTitle)}"` : '';
+	const flowAttr = item.flowPositioned ? ' data-flow="1"' : '';
+	const lineAttr = item.overlay ? '' : ` data-line="${item.lineIndex}"`;
+	// Placed with POSITION: it isn't dragged (that would rewrite a Line/Position it doesn't have)
+	const fixedAttr = item.afpPosition && !item.overlay ? ' data-fixed="1"' : '';
+	const stackAttr = stack ? ` data-stack="${stack.map(it => it.lineIndex).join(',')}"` : '';
+	const spacingAttr = (!item.overlay && item.spacing && item.spacing.length > 0)
+		? ` data-spacing="${escapeHtml(JSON.stringify(item.spacing)).replace(/"/g, '&quot;')}"`
+		: '';
+	const kindAttr = item.overlay ? '' : ` data-kind="${item.kind}"`;
+	const attrsAttr = (!item.overlay && item.attrs && item.attrs.length > 0)
+		? ` data-attrs="${escapeHtml(JSON.stringify(item.attrs)).replace(/"/g, '&quot;')}"`
+		: '';
+	// Only spacing is marked for now — indicators/attributes still computed in item.flags.
+	// An arrow says where the spacing lands: ↑ before the item (SKIPB/SPACEB), ↓ after it
+	// (SPACEA/SKIPA), ↕ both.
+	const spacingBefore = item.spacing?.some(sp => sp.keyword.endsWith('B')) ?? false;
+	const spacingAfter = item.spacing?.some(sp => sp.keyword.endsWith('A')) ?? false;
+	const flagsLabel = item.overlay ? '' : (spacingBefore && spacingAfter ? '↕' : spacingBefore ? '↑' : spacingAfter ? '↓' : '');
+	const flagsAttr = flagsLabel ? ` data-flags="${flagsLabel}"` : '';
+	const style = [place, item.color ? `color:${item.color}` : ''].filter(Boolean).join(';');
+	const styleAttr = style ? ` style="${style}"` : '';
+	const cssClass = [
+		'pf-item',
+		place ? 'pf-afp-text' : '',
+		item.underline ? 'pf-underline' : '',
+		item.bold ? 'pf-bold' : '',
+		item.overlay ? 'pf-overlay' : '',
+		item.reference === 'pending' ? 'pf-ref-pending' : '',
+		stack ? 'pf-stacked' : ''
+	].filter(Boolean).join(' ');
+	return `<span class="${cssClass}"${lineAttr}${fixedAttr}${flowAttr}${stackAttr}${kindAttr}${spacingAttr}${attrsAttr}${flagsAttr}${titleAttr}${styleAttr}>${contentHtml}</span>`;
 };
 
 export class RecordPreviewPanel {
@@ -1693,7 +1729,18 @@ export class RecordPreviewPanel {
 			: { shapes: [], notDrawn: [] };
 		const unsupportedAfpdsKeywords = (!composing ? findUnsupportedAfpdsKeywordsInRecord(this.elements, this.recordName) : [])
 			.filter(keyword => (keyword !== 'BOX' && keyword !== 'LINE') || afpdsShapes.notDrawn.includes(keyword));
-		const afpdsShapesHtml = renderAfpdsShapesHtml(afpdsShapes.shapes, this.lpi, this.cpi);
+		const overlayRecord = !composing && this.overlayRecordName ? records.find(r => r.name === this.overlayRecordName) : undefined;
+		const overlayShapes = overlayRecord
+			? collectAfpdsShapes(overlayRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, new Set()), this.uom).shapes
+			: [];
+		const afpdsShapesHtml = renderAfpdsShapesHtml(overlayShapes, this.lpi, this.cpi, true)
+			+ renderAfpdsShapesHtml(afpdsShapes.shapes, this.lpi, this.cpi);
+		// A field placed with POSITION from a program field can't be drawn: POSITION stays in the
+		// warning then (any other is drawn, see renderPositionedItemsHtml)
+		const unplacedPosition = previewedRecord !== undefined && this.elements.some(el =>
+			(el.kind === 'field' || el.kind === 'constant') && el.recordname === previewedRecord.name
+			&& findPosition(el.attributes ?? []) === 'program');
+		const afpdsWarningKeywords = unsupportedAfpdsKeywords.filter(keyword => keyword !== 'POSITION' || unplacedPosition);
 
 		// Record- and file-level spacing badges (see field/constant's own corner spacing arrow) — shown
 		// only outside composition, where "the current record"/"the file" are still single,
@@ -1741,19 +1788,24 @@ export class RecordPreviewPanel {
 		const pageNumbers = [...new Set(items.map(it => it.page ?? 1))].sort((a, b) => a - b);
 		const showPageLabels = pageNumbers.length > 1;
 		const pagesHtml = (pageNumbers.length ? pageNumbers : [1]).map(pageNum => {
-			const pageItems = items.filter(it => (it.page ?? 1) === pageNum);
+			// Fields placed with POSITION aren't in the character grid: they're drawn over it,
+			// with the BOX/LINE shapes (see renderPositionedItemsHtml)
+			const pageItems = items.filter(it => (it.page ?? 1) === pageNum && !it.afpPosition);
+			const positionedItems = items.filter(it => (it.page ?? 1) === pageNum && it.afpPosition);
 			const gridLines = buildPageGrid(this.rows, this.cols, pageItems);
 			const ownerGrid = buildOwnerGrid(this.rows, this.cols, pageItems);
 			const stackGrid = buildStackGrid(this.rows, this.cols, pageItems);
 			const rowsHtml = gridLines
 				.map((line, i) => `<div class="pf-line">${renderLineHtml(line, ownerGrid[i], stackGrid[i], pageItems)}</div>`)
 				.join('');
+			const layerHtml = (pageNum === 1 ? afpdsShapesHtml : '') + renderPositionedItemsHtml(positionedItems, this.lpi, this.cpi, this.uom);
+			const layer = layerHtml ? `<div class="pf-afp-layer">${layerHtml}</div>` : '';
 			const label = showPageLabels ? `<div class="pf-page-label">Page ${pageNum}</div>` : '';
 			return `<div class="pf-page-group">${label}<div class="pf-page-grid">` +
 				`<div class="pf-ruler-corner"></div>` +
 				`<div class="pf-ruler-line">${rulerLineHtml}</div>` +
 				`<div class="pf-gutter">${gutterCellsHtml}</div>` +
-				`<div class="page">${rowsHtml}${pageNum === 1 ? afpdsShapesHtml : ''}</div>` +
+				`<div class="page">${rowsHtml}${layer}</div>` +
 				`</div></div>`;
 		}).join('');
 
@@ -1786,7 +1838,7 @@ export class RecordPreviewPanel {
 
 		return {
 			type: 'render',
-			afpdsKeywords: unsupportedAfpdsKeywords,
+			afpdsKeywords: afpdsWarningKeywords,
 			// Referenced fields of the whole source still pending (a warning in the toolbar)
 			pendingReferencedCount: getPendingReferencedFields(this.elements).length,
 			rows: this.rows,
@@ -1940,8 +1992,7 @@ type ActionItem = vscode.QuickPickItem & { run?: () => unknown };
  * the grid's own units (--pf-row, --pf-col), so the shapes keep their place at any zoom. A line
  * width is never less than a pixel, so it's always seen.
  */
-function renderAfpdsShapesHtml(shapes: AfpdsShape[], lpi: number, cpi: number): string {
-	if (shapes.length === 0) {return '';};
+function renderAfpdsShapesHtml(shapes: AfpdsShape[], lpi: number, cpi: number, overlay = false): string {
 	const along = (inches: number, perInch: number, unit: string) => `calc(${+(inches * perInch).toFixed(4)} * var(${unit}))`;
 	const size = (value: number | ShapeWidth, perInch: number, unit: string): string => {
 		if (typeof value === 'number') {return `max(1px, ${along(value, perInch, unit)})`;};
@@ -1957,11 +2008,30 @@ function renderAfpdsShapesHtml(shapes: AfpdsShape[], lpi: number, cpi: number): 
 			`left:${fromEnd(rect.width) ? `calc(${left} - ${width})` : left};` +
 			`height:${height};width:${width}`;
 	};
-	const html = shapes.map(shape => shape.rects.map(rect =>
-		`<div class="pf-afp-shape" data-shape-line="${shape.lineIndex}" title="${escapeHtml(shape.text)}"` +
+	// An overlay record's shapes are dimmed and inert, like its fields (see PageItem.overlay)
+	return shapes.map(shape => shape.rects.map(rect =>
+		`<div class="pf-afp-shape${overlay ? ' pf-overlay' : ''}"` +
+		(overlay ? '' : ` data-shape-line="${shape.lineIndex}" title="${escapeHtml(shape.text)}"`) +
 		` style="${rectStyle(rect)}${shape.color ? `;background:${shape.color}` : ''}"></div>`
 	).join('')).join('');
-	return `<div class="pf-afp-layer">${html}</div>`;
+};
+
+/**
+ * Fields placed with POSITION, drawn over the page at their exact place: `down` lines down (at
+ * the file's LPI) is where the text's baseline is, as AFP prints it — the span's top goes up from
+ * there by the baseline's own place in a grid line (--pf-baseline); `across` characters across (at
+ * its CPI) is where the text starts.
+ * @param uom - The file's unit of measure, *INCH or *CM
+ */
+function renderPositionedItemsHtml(items: PageItem[], lpi: number, cpi: number, uom: string): string {
+	const toInches = (value: number) => uom === '*CM' ? value / 2.54 : value;
+	return items.map(item => {
+		const position = item.afpPosition!;
+		const down = +(toInches(position.down) * lpi).toFixed(4);
+		const across = +(toInches(position.across) * cpi).toFixed(4);
+		const place = `top:calc(${down} * var(--pf-row) - var(--pf-baseline));left:calc(${across} * var(--pf-col))`;
+		return itemSpanHtml(item, escapeHtml(item.text), undefined, place);
+	}).join('');
 };
 
 /**

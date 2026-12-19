@@ -177,3 +177,31 @@ export function collectAfpdsShapes(attributes: PrtfAttribute[], isActive: (attr:
 	};
 	return { shapes, notDrawn: [...notDrawn] };
 };
+
+/** Where POSITION puts a field: its two measures as written, in the file's unit (UOM). */
+export interface AfpdsPosition {
+	down: number;
+	across: number;
+	/** The keyword as written, e.g. "POSITION(1.4 1.2)" */
+	text: string;
+};
+
+/**
+ * The POSITION keyword among a field's attributes: its measures; 'program' when they can't be
+ * known here — from a program field (&FIELD, known only when the program runs), or not a number;
+ * undefined when there's none.
+ * @param isActive - Whether an attribute's option indicators let it apply
+ */
+export function findPosition(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean = () => true): AfpdsPosition | 'program' | undefined {
+	for (const attr of attributes) {
+		if (!isActive(attr)) {continue;};
+		const match = attr.value.match(/(?:^|[\s)])POSITION\(\s*([^\s)]+)\s+([^\s)]+)\s*\)/i);
+		if (!match) {continue;};
+		if (match[1].startsWith('&') || match[2].startsWith('&')) {return 'program';};
+		const down = Number(match[1]);
+		const across = Number(match[2]);
+		if (!Number.isFinite(down) || !Number.isFinite(across)) {return 'program';};
+		return { down, across, text: match[0].trim().replace(/^\)/, '') };
+	};
+	return undefined;
+};
