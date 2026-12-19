@@ -348,6 +348,22 @@ body {
 	position: relative;
 	cursor: pointer;
 }
+/* A positioned item's FONT (see fontTextHtml): its typeface and point size, on the line's baseline */
+.pf-font-sans {
+	font-family: Helvetica, Arial, sans-serif;
+}
+.pf-font-serif {
+	font-family: 'Times New Roman', Times, serif;
+}
+.pf-font-mono {
+	font-family: 'Courier New', Courier, monospace;
+}
+.pf-afp-font.pf-bold {
+	font-weight: bold;
+}
+.pf-afp-font.pf-italic {
+	font-style: italic;
+}
 /* At-a-glance corner marker (see PageItem.flags) — tucked inside the item's own box (not
    hanging below it, which would collide with the line underneath given how tightly report
    lines are packed) so it never needs its own row. Letters, not a filled badge, so it doesn't

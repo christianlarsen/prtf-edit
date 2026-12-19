@@ -294,3 +294,81 @@ export function findPosition(attributes: PrtfAttribute[], isActive: (attr: PrtfA
 	};
 	return undefined;
 };
+
+/**
+ * The typeface the preview draws a font in, as CSS: its family, and whether bold or italic. A
+ * uniformly spaced font that isn't scalable has its pitch: it prints at that many characters per
+ * inch, whatever point size is asked (IBM: CPI = 120 / point size).
+ */
+interface Typeface {
+	family: 'sans' | 'serif' | 'mono';
+	bold?: boolean;
+	italic?: boolean;
+	cpi?: number;
+};
+
+/**
+ * Font identifiers (FGID) whose typeface the preview knows, from IBM's font table (Printer Device
+ * Programming). Any other is drawn in the page's own font, at its point size when one is given.
+ */
+const TYPEFACES: Record<number, Typeface> = {
+	// Typographic, scalable
+	2304: { family: 'sans' },
+	2305: { family: 'sans', bold: true },
+	2306: { family: 'sans', italic: true },
+	2307: { family: 'sans', bold: true, italic: true },
+	2308: { family: 'serif' }, 2309: { family: 'serif' }, 2310: { family: 'serif' }, 2311: { family: 'serif' },
+	34103: { family: 'sans' },
+	33335: { family: 'sans' },
+	20224: { family: 'sans', bold: true },
+	// Typographic
+	5687: { family: 'serif' },
+	5707: { family: 'serif', bold: true },
+	4407: { family: 'serif' },
+	4919: { family: 'serif' },
+	4939: { family: 'serif', bold: true },
+	// Uniformly spaced, scalable
+	416: { family: 'mono' },
+	// Uniformly spaced, at their pitch
+	11: { family: 'mono', cpi: 10 },
+	12: { family: 'mono', cpi: 10 },
+	18: { family: 'mono', italic: true, cpi: 10 },
+	40: { family: 'mono', cpi: 10 },
+	66: { family: 'mono', cpi: 12 },
+	85: { family: 'mono', cpi: 12 },
+	87: { family: 'mono', cpi: 12 },
+	110: { family: 'mono', bold: true, cpi: 12 },
+	111: { family: 'mono', bold: true, cpi: 12 },
+	222: { family: 'mono', cpi: 15 },
+	252: { family: 'mono', cpi: 17 }
+};
+
+/** How the preview draws a FONT: its typeface when known, and its size in points when given. */
+export interface AfpdsFont {
+	fgid: number;
+	/** The height in points of (*POINTSIZE height [width]) */
+	pointSize?: number;
+	typeface?: Typeface;
+};
+
+/**
+ * The FONT keyword among a field's (or record's) attributes: FONT(identifier [(*POINTSIZE height
+ * [width])]). Undefined when there's none, or it's not a font identifier (*VECTOR, a program
+ * field...).
+ * @param isActive - Whether an attribute's option indicators let it apply
+ */
+export function findFont(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean = () => true): AfpdsFont | undefined {
+	for (const attr of attributes) {
+		if (!isActive(attr)) {continue;};
+		const match = attr.value.match(/(?:^|[\s)])FONT\(\s*(\d+)\s*(?:\(\s*\*POINTSIZE\s+(\d*\.?\d+)[^)]*\))?\s*\)/i);
+		if (!match) {continue;};
+		const fgid = Number(match[1]);
+		const typeface = TYPEFACES[fgid];
+		const asked = match[2] !== undefined && Number(match[2]) > 0 ? Number(match[2]) : undefined;
+		// A font at a fixed pitch ignores the point size asked: its size is its pitch's
+		const pointSize = typeface?.cpi ? +(120 / typeface.cpi).toFixed(2) : asked;
+		return { fgid, pointSize, typeface };
+	};
+	return undefined;
+};
+

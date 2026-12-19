@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, findFont, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { collectPageItems } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 import { srcLine, source, recordNamed, useDefaultSettings } from './prtf-edit.test-helpers';
 
@@ -188,3 +188,40 @@ suite('AFPDS: program values', () => {
 		assert.deepStrictEqual(items.map(it => [it.text, it.afpPosition?.down]), [['Item', 1]]);
 	});
 });
+
+suite('AFPDS: FONT', () => {
+	let restore: () => void;
+	suiteSetup(() => { restore = useDefaultSettings(); });
+	suiteTeardown(() => restore());
+
+	const attribute = (value: string) => [{ kind: 'attribute' as const, lineIndex: 0, value }];
+
+	test('its identifier and point size are read; a known one has its typeface', () => {
+		assert.deepStrictEqual(findFont(attribute('FONT(2305 (*POINTSIZE 8))')), { fgid: 2305, pointSize: 8, typeface: { family: 'sans', bold: true } });
+		assert.deepStrictEqual(findFont(attribute('FONT(2304 (*POINTSIZE 9.5 7))')), { fgid: 2304, pointSize: 9.5, typeface: { family: 'sans' } });
+		assert.deepStrictEqual(findFont(attribute('FONT(99999)')), { fgid: 99999, pointSize: undefined, typeface: undefined });
+		assert.deepStrictEqual(findFont(attribute('FONT(99999 (*POINTSIZE 7))'))?.pointSize, 7);
+		assert.strictEqual(findFont(attribute('FONT(*VECTOR)')), undefined);
+		assert.strictEqual(findFont(attribute('CHRID')), undefined);
+	});
+
+	test('a font at a fixed pitch is its pitch\'s size, whatever point size is asked', () => {
+		assert.deepStrictEqual(findFont(attribute('FONT(85 (*POINTSIZE 20))')), { fgid: 85, pointSize: 10, typeface: { family: 'mono', cpi: 12 } });
+		assert.strictEqual(findFont(attribute('FONT(11)'))?.pointSize, 12);
+	});
+
+	test('a positioned item takes its own FONT, else its record\'s', () => {
+		const items = collectPageItems(parseDocument(source(
+			srcLine({ 17: 'R', 19: 'HEAD' }),
+			srcLine({ 45: 'FONT(2304 (*POINTSIZE 9))' }),
+			srcLine({ 19: '*NONE' }),
+			srcLine({ 45: "'Total'" }),
+			srcLine({ 45: 'POSITION(1.0 0.5)' }),
+			srcLine({ 45: 'FONT(2305 (*POINTSIZE 11))' }),
+			srcLine({ 19: 'NAME', 30: '   20', 35: 'A', 38: 'O' }),
+			srcLine({ 45: 'POSITION(1.2 0.5)' })
+		)), 'HEAD');
+		assert.deepStrictEqual(items.map(it => [it.name ?? it.text, it.afpFont?.fgid, it.afpFont?.pointSize]), [['Total', 2305, 11], ['NAME', 2304, 9]]);
+	});
+});
+
