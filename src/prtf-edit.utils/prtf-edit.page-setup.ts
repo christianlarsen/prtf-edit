@@ -23,10 +23,14 @@ export interface PageSetup {
 	overflow: number;
 	lpi: number;
 	cpi: number;
+	/** UOM: the unit the AFPDS keywords (BOX, LINE, POSITION...) measure in, *INCH or *CM */
+	uom: string;
 };
 
 /** DEVTYPE values of CRTPRTF. */
 export const DEVICE_TYPES = ['*SCS', '*IPDS', '*AFPDS', '*AFPDSLINE', '*LINE', '*USERASCII'];
+/** UOM values of CRTPRTF. */
+export const UOM_VALUES = ['*INCH', '*CM'];
 /** LPI values of CRTPRTF. */
 export const LPI_VALUES = [3, 4, 6, 7.5, 8, 9, 12];
 /** CPI values of CRTPRTF. */
@@ -35,6 +39,7 @@ export const CPI_VALUES = [5, 10, 12, 13.3, 15, 16.7, 18, 20];
 export const DEFAULT_DEVTYPE = '*SCS';
 export const DEFAULT_LPI = 6;
 export const DEFAULT_CPI = 10;
+export const DEFAULT_UOM = '*INCH';
 /** The preview's limit for the page length and width. */
 export const MAX_PAGE_SIZE = 255;
 
@@ -82,9 +87,9 @@ export async function forgetPageSetup(source: vscode.Uri): Promise<void> {
 	await ExtensionState.context.globalState.update(STORAGE_KEY, all);
 };
 
-/** The setup used while none is saved: the given size, overflow at its last line, *SCS, 6 LPI, 10 CPI. */
+/** The setup used while none is saved: the given size, overflow at its last line, *SCS, 6 LPI, 10 CPI, *INCH. */
 export function defaultPageSetup(rows: number, cols: number): PageSetup {
-	return { devtype: DEFAULT_DEVTYPE, rows, cols, overflow: rows, lpi: DEFAULT_LPI, cpi: DEFAULT_CPI };
+	return { devtype: DEFAULT_DEVTYPE, rows, cols, overflow: rows, lpi: DEFAULT_LPI, cpi: DEFAULT_CPI, uom: DEFAULT_UOM };
 };
 
 /**
@@ -107,7 +112,8 @@ export function normalizePageSetup(raw: any, fallback: PageSetup): PageSetup {
 		cols: size(raw?.cols, fallback.cols),
 		overflow: Math.min(size(raw?.overflow, Math.min(fallback.overflow, rows)), rows),
 		lpi: oneOf(Number(raw?.lpi), LPI_VALUES, fallback.lpi),
-		cpi: oneOf(Number(raw?.cpi), CPI_VALUES, fallback.cpi)
+		cpi: oneOf(Number(raw?.cpi), CPI_VALUES, fallback.cpi),
+		uom: oneOf(raw?.uom, UOM_VALUES, fallback.uom)
 	};
 };
 
@@ -142,6 +148,7 @@ export function pageSetupFromPrinterFile(attributes: PrinterFileAttributes, curr
 		cols,
 		overflow: attributes.overflow,
 		lpi,
-		cpi
+		cpi,
+		uom: attributes.unit === 'C' ? '*CM' : attributes.unit === 'I' ? '*INCH' : undefined
 	}, current);
 };

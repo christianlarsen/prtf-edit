@@ -7,12 +7,12 @@ suite('Page setup', () => {
 	const fallback = defaultPageSetup(66, 132);
 
 	test('the default is *SCS, 6 LPI, 10 CPI, with the overflow at the last line', () => {
-		assert.deepStrictEqual(fallback, { devtype: '*SCS', rows: 66, cols: 132, overflow: 66, lpi: 6, cpi: 10 });
+		assert.deepStrictEqual(fallback, { devtype: '*SCS', rows: 66, cols: 132, overflow: 66, lpi: 6, cpi: 10, uom: '*INCH' });
 	});
 
 	test('valid values are kept', () => {
-		const setup = normalizePageSetup({ devtype: '*afpds', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15 }, fallback);
-		assert.deepStrictEqual(setup, { devtype: '*AFPDS', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15 });
+		const setup = normalizePageSetup({ devtype: '*afpds', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15, uom: '*cm' }, fallback);
+		assert.deepStrictEqual(setup, { devtype: '*AFPDS', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15, uom: '*CM' });
 	});
 
 	test('fractional LPI and CPI values are kept', () => {
@@ -22,7 +22,7 @@ suite('Page setup', () => {
 	});
 
 	test('a value that is not valid keeps the fallback', () => {
-		const setup = normalizePageSetup({ devtype: '*PDF', rows: 0, cols: 'x', overflow: -1, lpi: 5, cpi: 11 }, fallback);
+		const setup = normalizePageSetup({ devtype: '*PDF', rows: 0, cols: 'x', overflow: -1, lpi: 5, cpi: 11, uom: '*MM' }, fallback);
 		assert.deepStrictEqual(setup, fallback);
 	});
 
@@ -55,12 +55,12 @@ suite('Page setup read from the IBM i', () => {
 	};
 
 	test('a printer file with the defaults', () => {
-		assert.deepStrictEqual(pageSetupFromPrinterFile(created, current), { devtype: '*SCS', rows: 66, cols: 132, overflow: 60, lpi: 6, cpi: 10 });
+		assert.deepStrictEqual(pageSetupFromPrinterFile(created, current), { devtype: '*SCS', rows: 66, cols: 132, overflow: 60, lpi: 6, cpi: 10, uom: '*INCH' });
 	});
 
 	test('another size, LPI, CPI and device type', () => {
 		const setup = pageSetupFromPrinterFile({ ...created, lengthRows: 51, widthCols: 198, pageLength: 51, pageWidth: 198, lpi: 8, cpi: 15, overflow: 48, devtypeHex: '02' }, current);
-		assert.deepStrictEqual(setup, { devtype: '*AFPDS', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15 });
+		assert.deepStrictEqual(setup, { devtype: '*AFPDS', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15, uom: '*INCH' });
 	});
 
 	test('a size only in PRPGLN/PRPGWD (PRFSZL/PRFSZW at -1)', () => {
@@ -81,6 +81,12 @@ suite('Page setup read from the IBM i', () => {
 		const setup = pageSetupFromPrinterFile({ ...created, measurement: 'U', unit: 'C', pageLength: 29.7, pageWidth: 21 }, current);
 		assert.strictEqual(setup.rows, 70);
 		assert.strictEqual(setup.cols, 82);
+		assert.strictEqual(setup.uom, '*CM');
+	});
+
+	test('a stored setup from before the unit of measure gets *INCH', () => {
+		const old = { devtype: '*SCS', rows: 51, cols: 198, overflow: 48, lpi: 8, cpi: 15 };
+		assert.strictEqual(normalizePageSetup(old, current).uom, '*INCH');
 	});
 
 	test('an unknown device type keeps the current one', () => {
