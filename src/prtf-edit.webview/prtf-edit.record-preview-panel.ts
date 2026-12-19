@@ -744,8 +744,10 @@ function positionRecordEntry(
  * @param sequence - The ordered, repeat-counted record formats to compose
  * @param overflowLine - The page length (OVRFLW/PAGESIZE) to roll over at
  * @param activeIndicators - Currently-simulated-on indicator numbers — see positionRecordEntry.
+ * @param onPlaced - Told of each record printed, and on which page: its BOX and LINE go on that
+ *   page (see composedRecordPages), even for a record with no fields at all
  */
-export function collectComposedPageItems(elements: PrtfElement[], sequence: SequenceEntry[], overflowLine: number, activeIndicators: Set<number> = new Set()): PageItem[] {
+export function collectComposedPageItems(elements: PrtfElement[], sequence: SequenceEntry[], overflowLine: number, activeIndicators: Set<number> = new Set(), onPlaced?: (record: PrtfRecord, page: number) => void): PageItem[] {
 	const items: PageItem[] = [];
 	const records = elements.filter((el): el is PrtfRecord => el.kind === 'record');
 	const pageLength = Math.max(1, Math.floor(overflowLine) || 1);
@@ -759,6 +761,7 @@ export function collectComposedPageItems(elements: PrtfElement[], sequence: Sequ
 		for (const header of standingHeaders) {
 			const result = positionRecordEntry(elements, header, currentLine, false, activeIndicators);
 			for (const item of result.items) {items.push({ ...item, page: currentPage });};
+			onPlaced?.(header, currentPage);
 			currentLine = result.endLine;
 		};
 	};
@@ -780,6 +783,7 @@ export function collectComposedPageItems(elements: PrtfElement[], sequence: Sequ
 			};
 
 			for (const item of result.items) {items.push({ ...item, page: currentPage });};
+			onPlaced?.(record, currentPage);
 			currentLine = result.endLine;
 
 			if (hasEndPage(record.attributes)) {startNewPage();};
@@ -794,6 +798,19 @@ export function collectComposedPageItems(elements: PrtfElement[], sequence: Sequ
 	};
 
 	return items;
+};
+
+/**
+ * The pages each record of a composed sequence prints on (see collectComposedPageItems), once
+ * per record and page: BOX and LINE are measured from the page's corner, so a record printed
+ * twice on a page draws them in the same place.
+ */
+export function composedRecordPages(elements: PrtfElement[], sequence: SequenceEntry[], overflowLine: number, activeIndicators: Set<number> = new Set()): { record: PrtfRecord; page: number }[] {
+	const placed: { record: PrtfRecord; page: number }[] = [];
+	collectComposedPageItems(elements, sequence, overflowLine, activeIndicators, (record, page) => {
+		if (!placed.some(p => p.record === record && p.page === page)) {placed.push({ record, page });};
+	});
+	return placed;
 };
 
 /**
@@ -2014,6 +2031,14 @@ export class RecordPreviewPanel {
 			: [];
 		const afpdsShapesHtml = renderAfpdsShapesHtml(overlayShapes, this.lpi, this.cpi, true)
 			+ renderAfpdsShapesHtml(afpdsShapes.shapes, this.lpi, this.cpi);
+		// Composing: each record's BOX and LINE on the page(s) it prints on
+		const composedShapesHtml = new Map<number, string>();
+		if (composing) {
+			for (const { record, page } of composedRecordPages(this.elements, this.sequence, this.overflowLine, liveIndicators)) {
+				const { shapes } = collectAfpdsShapes(record.attributes ?? [], attr => isItemDisplayed(attr.indicators, liveIndicators), this.uom, valuesOfRecord(this.elements, record.name).values);
+				if (shapes.length > 0) {composedShapesHtml.set(page, (composedShapesHtml.get(page) ?? '') + renderAfpdsShapesHtml(shapes, this.lpi, this.cpi));};
+			};
+		};
 		// A field placed with a POSITION that isn't a measure can't be drawn: POSITION stays in
 		// the warning then (any other is drawn, see renderPositionedItemsHtml)
 		const unplacedPosition = previewedRecord !== undefined && this.elements.some(el =>
@@ -2064,7 +2089,7 @@ export class RecordPreviewPanel {
 		// rolled past the overflow/page-length threshold (see collectComposedPageItems); outside
 		// composition, items carry no `.page` at all, so this is always exactly one, unlabeled,
 		// identical to the single-page rendering before pagination existed.
-		const pageNumbers = [...new Set(items.map(it => it.page ?? 1))].sort((a, b) => a - b);
+		const pageNumbers = [...new Set([...items.map(it => it.page ?? 1), ...composedShapesHtml.keys()])].sort((a, b) => a - b);
 		const showPageLabels = pageNumbers.length > 1;
 		// A printer that prints with fonts (AFPDS, IPDS) draws each item in its FONT; any other
 		// (SCS, LINE...) in the page's font, as before
@@ -2080,7 +2105,8 @@ export class RecordPreviewPanel {
 			const rowsHtml = gridLines
 				.map((line, i) => `<div class="pf-line">${renderLineHtml(line, ownerGrid[i], stackGrid[i], pageItems, fontCpi)}</div>`)
 				.join('');
-			const layerHtml = (pageNum === 1 ? afpdsShapesHtml : '') + renderPositionedItemsHtml(positionedItems, this.lpi, this.cpi, this.uom);
+			const shapesHtml = composing ? composedShapesHtml.get(pageNum) ?? '' : pageNum === 1 ? afpdsShapesHtml : '';
+			const layerHtml = shapesHtml + renderPositionedItemsHtml(positionedItems, this.lpi, this.cpi, this.uom);
 			const layer = layerHtml ? `<div class="pf-afp-layer">${layerHtml}</div>` : '';
 			const label = showPageLabels ? `<div class="pf-page-label">Page ${pageNum}</div>` : '';
 			return `<div class="pf-page-group">${label}<div class="pf-page-grid">` +

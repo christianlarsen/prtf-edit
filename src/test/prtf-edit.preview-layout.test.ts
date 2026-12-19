@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { collectPageItems, collectComposedPageItems, collectPageItemsWithOverlay } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
+import { collectPageItems, collectComposedPageItems, composedRecordPages, collectPageItemsWithOverlay } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 import { srcLine, source, useDefaultSettings } from './prtf-edit.test-helpers';
 
 /** Where each item prints: "row,col text". */
@@ -80,6 +80,22 @@ suite('Preview: a composed sequence', () => {
 		const secondPage = items.filter(it => it.page === 2);
 		assert.strictEqual(secondPage[0].text, 'Heading');
 		assert.strictEqual(items.filter(it => it.text === 'Line').length, 12);
+	});
+
+	test('a record with only boxes and lines is placed on the page it prints on, once per page', () => {
+		const withGrid = parseDocument(source(
+			srcLine({ 17: 'R', 19: 'DETAIL' }),
+			srcLine({ 45: 'SPACEA(1)' }),
+			srcLine({ 42: '  1', 45: "'Line'" }),
+			srcLine({ 17: 'R', 19: 'GRID' }),
+			srcLine({ 45: 'BOX(1 1 2 2 *NARROW)' })
+		));
+		const placed = composedRecordPages(withGrid, [
+			{ recordName: 'GRID', repeat: 2, repeatOnPageBreak: false },
+			{ recordName: 'DETAIL', repeat: 12, repeatOnPageBreak: false },
+			{ recordName: 'GRID', repeat: 1, repeatOnPageBreak: false }
+		], 10);
+		assert.deepStrictEqual(placed.filter(p => p.record.name === 'GRID').map(p => p.page), [1, 2]);
 	});
 });
 

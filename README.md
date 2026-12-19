@@ -83,7 +83,7 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
 **Several records at once**
   - "Overlay": another record dimmed behind the one you're editing, to check alignment — e.g. a header against the detail line printed below it. "🔁 Repeat" tiles the overlay down the whole page.
   - Double-click the overlay, anywhere from the row where it starts downward, to switch to it: it becomes the record you're editing, and the one you left becomes the overlay.
-  - "Compose sequence": several records together, each with its own repeat count, the way they print one after another (a header, several detail rows, a total line), with page breaks once the content passes the overflow line and optional headers repeated on every page.
+  - "Compose sequence": several records together, each with its own repeat count, the way they print one after another (a header, several detail rows, a total line), with page breaks once the content passes the overflow line and optional headers repeated on every page. Each record's AFPDS boxes and lines are drawn on the page it prints on.
 
 **The panel**
   - "📏 Ruler" for row and column numbers alongside the page.
