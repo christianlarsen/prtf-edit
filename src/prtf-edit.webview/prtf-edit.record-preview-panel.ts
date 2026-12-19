@@ -22,8 +22,8 @@ import { getDateSeparator } from '../prtf-edit.utils/prtf-edit.date-format';
 import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visibility';
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
-import { getPendingReferencedFields } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, MAX_PAGE_SIZE, defaultPageSetup, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
+import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
+import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
  * standard wide computer paper — both just starting points, editable in the toolbar). */
@@ -1528,11 +1528,17 @@ export class RecordPreviewPanel {
 				{ id: 'lpi', label: 'Lines per inch', description: String(setup.lpi) },
 				{ id: 'cpi', label: 'Characters per inch', description: String(setup.cpi) }
 			];
+			const source = ExtensionState.lastPrtfDocument?.uri;
+			const printerFile = source ? printerFileOfSource(source) : undefined;
+			const actions: Entry[] = [];
+			if (printerFile && getIBMiConnection()) {
+				actions.push({ id: 'read', label: 'Read from IBM i', description: `the printer file ${printerFile.name} already created, in ${printerFile.library ?? 'the library list'}${printerFile.library ? ' or the library list' : ''}` });
+			};
 			if (this.pageSetupSaved) {
-				entries.push(
-					{ label: '', kind: vscode.QuickPickItemKind.Separator },
-					{ id: 'reset', label: 'Reset to default', description: 'forget what was saved for this source' }
-				);
+				actions.push({ id: 'reset', label: 'Reset to default', description: 'forget what was saved for this source' });
+			};
+			if (actions.length > 0) {
+				entries.push({ label: '', kind: vscode.QuickPickItemKind.Separator }, ...actions);
 			};
 			const choice = await pickEntry(entries, lastId, 'Page setup',
 				this.pageSetupSaved
@@ -1573,8 +1579,25 @@ export class RecordPreviewPanel {
 					if (value !== undefined) {await this.storePageSetup({ ...setup, overflow: value });};
 					break;
 				};
+				case 'read': {
+					if (!printerFile) {break;};
+					try {
+						const attributes = await vscode.window.withProgress(
+							{ location: vscode.ProgressLocation.Notification, title: `Reading the printer file ${printerFile.name} from the IBM i...` },
+							() => readPrinterFileAttributes(printerFile.name, printerFile.library)
+						);
+						if (!attributes) {
+							vscode.window.showWarningMessage(`No printer file ${printerFile.name} found in ${printerFile.library ? printerFile.library + ' or ' : ''}the library list. The page setup hasn't changed.`);
+							break;
+						};
+						await this.storePageSetup(pageSetupFromPrinterFile(attributes, setup));
+						vscode.window.showInformationMessage(`Page setup read from ${attributes.library}/${printerFile.name}: ${describePageSetup(this.pageSetup)}.`);
+					} catch (error) {
+						vscode.window.showErrorMessage(`Couldn't read the printer file ${printerFile.name}: ${error instanceof Error ? error.message : String(error)}`);
+					};
+					break;
+				};
 				case 'reset': {
-					const source = ExtensionState.lastPrtfDocument?.uri;
 					if (source) {await forgetPageSetup(source);};
 					this.applyPageSetup(this.defaultPageSetup());
 					this.pageSetupSaved = false;
@@ -1893,6 +1916,24 @@ function describeIndicators(indicators: PrtfIndicator[] | undefined): string {
 
 /** One entry of the Actions menu: what it says and what it does (a separator does nothing). */
 type ActionItem = vscode.QuickPickItem & { run?: () => unknown };
+
+/**
+ * The printer file a source compiles into: the member's (or file's) name, and for an IBM i member
+ * the library it's in. Undefined when the name can't be an IBM i object name.
+ */
+function printerFileOfSource(source: vscode.Uri): { name: string; library?: string } | undefined {
+	const segments = source.path.split('/').filter(Boolean);
+	const base = segments[segments.length - 1] ?? '';
+	const name = base.replace(/\.[^.]*$/, '').toUpperCase();
+	if (!/^[A-Z$#@][A-Z0-9$#@_.]{0,9}$/.test(name)) {return undefined;};
+	const library = source.scheme === 'member' && segments.length >= 3 ? segments[segments.length - 3].toUpperCase() : undefined;
+	return { name, library };
+};
+
+/** One line for a page setup, e.g. "*SCS · 66 x 132 · Overflow 60 · 6 LPI · 10 CPI". */
+function describePageSetup(setup: PageSetup): string {
+	return `${setup.devtype} · ${setup.rows} x ${setup.cols} · Overflow ${setup.overflow} · ${setup.lpi} LPI · ${setup.cpi} CPI`;
+};
 
 /** Shows a menu with `activeId`'s entry highlighted (so a menu shown again stays where it was). */
 function pickEntry<T extends vscode.QuickPickItem & { id?: string }>(entries: T[], activeId: string | undefined, title: string, placeholder: string): Promise<T | undefined> {

@@ -6,7 +6,7 @@
 
 import * as vscode from 'vscode';
 import { ExtensionState } from '../prtf-edit.states/state';
-import { getIBMiSystemName } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
+import { getIBMiSystemName, PrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
 
 /**
  * The page a printer file prints on: what CRTPRTF/CHGPRTF set on the *FILE object (DEVTYPE,
@@ -109,4 +109,39 @@ export function normalizePageSetup(raw: any, fallback: PageSetup): PageSetup {
 		lpi: oneOf(Number(raw?.lpi), LPI_VALUES, fallback.lpi),
 		cpi: oneOf(Number(raw?.cpi), CPI_VALUES, fallback.cpi)
 	};
+};
+
+/** PRDEVT (in hex) to DEVTYPE. */
+const DEVTYPE_BY_HEX: Record<string, string> = {
+	'00': '*SCS', '01': '*IPDS', '02': '*AFPDS', '03': '*LINE', '04': '*AFPDSLINE', '05': '*USERASCII',
+	'F0': '*SCS', 'F1': '*IPDS', 'F2': '*AFPDS', 'F3': '*LINE', 'F4': '*AFPDSLINE', 'F5': '*USERASCII'
+};
+
+/**
+ * The page setup of a printer file already created, from what DSPFD gives for it. With
+ * PAGESIZE(... *UOM) the page is measured in inches or centimeters: it becomes lines and print
+ * positions at the file's own LPI and CPI. Anything not usable keeps `current`'s value, and a
+ * size past what the preview shows is cut to it (see normalizePageSetup).
+ */
+export function pageSetupFromPrinterFile(attributes: PrinterFileAttributes, current: PageSetup): PageSetup {
+	const lpi = attributes.lpi;
+	const cpi = attributes.cpi;
+	let rows: number;
+	let cols: number;
+	if (attributes.measurement === 'U') {
+		const perInch = attributes.unit === 'C' ? 1 / 2.54 : 1;
+		rows = Math.floor(attributes.pageLength * perInch * lpi);
+		cols = Math.floor(attributes.pageWidth * perInch * cpi);
+	} else {
+		rows = attributes.lengthRows > 0 ? attributes.lengthRows : Math.floor(attributes.pageLength);
+		cols = attributes.widthCols > 0 ? attributes.widthCols : Math.floor(attributes.pageWidth);
+	};
+	return normalizePageSetup({
+		devtype: DEVTYPE_BY_HEX[attributes.devtypeHex],
+		rows,
+		cols,
+		overflow: attributes.overflow,
+		lpi,
+		cpi
+	}, current);
 };
