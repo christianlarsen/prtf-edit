@@ -217,6 +217,13 @@ function parseSingleDdsLine(
         return parseRecordElement(lines, lineIndex, trimmedLine, lastRecord);
     };
 
+    // With POSITION, a constant has no Line/Position of its own: it starts with the special name
+    // *NONE in the name columns instead, and its text follows on the next lines.
+    if (lineComponents.fieldName.toUpperCase() === '*NONE') {
+        const { indicators, indicatorLineIndices } = resolveLineIndicators(conditionMarker, lineComponents.indicators, lineIndex);
+        return parseConstantElement(lines, lineIndex, trimmedLine, { ...lineComponents, indicators, indicatorLineIndices }, lastRecord);
+    };
+
     if (isFieldLine(lineComponents.fieldName)) {
         const { indicators, indicatorLineIndices } = resolveLineIndicators(conditionMarker, lineComponents.indicators, lineIndex);
         return parseFieldElement(lines, lineIndex, trimmedLine, { ...lineComponents, indicators, indicatorLineIndices }, lastRecord);

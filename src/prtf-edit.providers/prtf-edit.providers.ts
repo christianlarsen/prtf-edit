@@ -457,10 +457,24 @@ function itemIndicatorsGroupNode(item: PrtfField | PrtfConstant): PrtfNode {
 	return wrapGroup(group, list.length > 0 ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
 };
 
-/** e.g. "(30)A [2,26]" — length/decimals, type, [row,col]. Flags P (program-to-system) fields. */
+/**
+ * The POSITION(...) keyword placing a field or constant (AFPDS), as written, when it has one: it
+ * then has no Line/Position of its own.
+ */
+function positionKeyword(attributes: PrtfAttribute[] | undefined): string | undefined {
+	for (const attribute of attributes ?? []) {
+		const match = attribute.value.match(/(?:^|\s)(POSITION\([^)]*\))/i);
+		if (match) {return match[1];};
+	};
+	return undefined;
+};
+
+/** e.g. "(30)A [2,26]" — length/decimals, type, [row,col] (or its POSITION). Flags P (program-to-system) fields. */
 function describePrtfField(field: PrtfField): string {
 	const size = field.decimals ? `(${field.length},${field.decimals})` : `(${field.length})`;
-	const position = field.row !== undefined && field.column !== undefined ? ` [${field.row},${field.column}]` : '';
+	const afpPosition = positionKeyword(field.attributes);
+	const position = afpPosition ? ` ${afpPosition}`
+		: field.row !== undefined && field.column !== undefined ? ` [${field.row},${field.column}]` : '';
 	const flags = [
 		field.programToSystem ? 'P2S' : undefined,
 		field.reference === 'pending' ? 'Ref, not resolved' : field.referenced ? 'Ref' : undefined
@@ -480,9 +494,9 @@ function referenceTooltip(field: PrtfField): string | undefined {
 		: `${refersTo} — resolved`;
 };
 
-/** e.g. "[2,50]" — [row,col]. */
+/** e.g. "[2,50]" — [row,col], or its POSITION(...). */
 function describePrtfConstant(constant: PrtfConstant): string {
-	return `[${constant.row},${constant.column}]`;
+	return positionKeyword(constant.attributes) ?? `[${constant.row},${constant.column}]`;
 };
 
 /** Compact "51 AND NOT 61 AND 53  OR  52" form for a field/constant/attribute's tooltip. */
