@@ -636,6 +636,8 @@ function applyRender(data) {
 
 	PAGE_ROWS = data.rows;
 	PAGE_COLS = data.cols;
+	// The height of a line, so the page has the paper's proportions (see .page in preview.css)
+	page.style.setProperty('--pf-line', String(data.rowHeightEm));
 	OVERLAY_START_ROW = data.overlayStartRow;
 	showFieldKeywords = data.showFieldKeywords;
 	const namesChanged = JSON.stringify(recordNames) !== JSON.stringify(data.recordNames);
