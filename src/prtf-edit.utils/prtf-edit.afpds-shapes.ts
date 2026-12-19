@@ -142,7 +142,7 @@ export function findShapeKeywords(value: string): { keyword: 'BOX' | 'LINE'; tex
 };
 
 /** Splits a keyword's parameters on blanks, keeping a parenthesized group (*COLOR ...) as one. */
-function splitParameters(args: string): string[] {
+export function splitParameters(args: string): string[] {
 	const parts: string[] = [];
 	let depth = 0;
 	let current = '';

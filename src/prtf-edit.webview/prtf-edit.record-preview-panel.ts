@@ -6,14 +6,15 @@
 
 import * as vscode from 'vscode';
 import { PrtfElement, PrtfField, PrtfConstant, PrtfRecord, PrtfFile, PrtfAttribute, PrtfIndicator, systemKeywordPlaceholder, isLiteralConstantValue, findTextKeyword, findUnsupportedAfpdsKeywordsInRecord, groupIndicatorsByCondition } from '../prtf-edit.model/prtf-edit.model';
-import { simulateRecordFlow, resolveFlowModeMove } from '../prtf-edit.parser/prtf-edit.parser';
+import { simulateRecordFlow, resolveFlowModeMove, parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
 import { ExtensionState } from '../prtf-edit.states/state';
 import { revealInTree, PrtfTreeProvider } from '../prtf-edit.providers/prtf-edit.providers';
 import { moveElement } from '../prtf-edit.commands/prtf-edit.move-element';
 import { addConstantAt } from '../prtf-edit.commands/prtf-edit.add-constant';
 import { addFieldAt } from '../prtf-edit.commands/prtf-edit.add-field';
 import { editSpacing, editRecordSpacing, editFileSpacing, keywordPattern, SPACING_KEYWORDS, FILE_SPACING_KEYWORDS } from '../prtf-edit.commands/prtf-edit.edit-spacing';
-import { editPosition, currentPositionArgs } from '../prtf-edit.commands/prtf-edit.edit-position';
+import { editPosition, currentPositionArgs, parseMeasureToken } from '../prtf-edit.commands/prtf-edit.edit-position';
+import { ShapeDraft, recordShapes, newShapeDraft, shapeDraftOf, shapeKeywordText, writeShape, RecordShape } from '../prtf-edit.commands/prtf-edit.edit-shapes';
 import { deleteElement } from '../prtf-edit.commands/prtf-edit.delete-element';
 import { editField } from '../prtf-edit.commands/prtf-edit.edit-field';
 import { editConstantText } from '../prtf-edit.commands/prtf-edit.edit-constant-text';
@@ -1549,6 +1550,7 @@ export class RecordPreviewPanel {
 			...(!this.elements.some(el => (el.kind === 'field' || el.kind === 'constant') && el.recordname === record.name && currentPositionArgs(el) !== undefined)
 				? [{ label: '$(fold) Spacing...', description: describeSpacing(record.attributes), run: () => editRecordSpacing(record) }]
 				: []),
+			{ label: '$(primitive-square) Boxes and Lines...', description: describeShapes(recordShapes(record)), run: () => this.showShapesMenu(record.name) },
 			...(programFieldsOfRecord(this.elements, record.name).length > 0 ? [{
 				label: '$(symbol-variable) Program values...',
 				description: describeProgramValues(valuesOfRecord(this.elements, record.name)),
@@ -1762,6 +1764,167 @@ export class RecordPreviewPanel {
 			programValueState.saved = saved;
 			this.render();
 		};
+	};
+
+	/**
+	 * The "Boxes and Lines" menu of a record: its BOX and LINE keywords, to change or delete, and
+	 * entries to add one. Comes back to the list after each change, until it's closed.
+	 */
+	private async showShapesMenu(recordName: string): Promise<void> {
+		type Entry = vscode.QuickPickItem & { id?: string };
+		const document = ExtensionState.lastPrtfDocument;
+		if (!document) {return;};
+		let lastId: string | undefined;
+		for (;;) {
+			// Read from the source as it is now: the tree's own copy is updated a moment later
+			const record = parseDocument(document.getText()).find((el): el is PrtfRecord => el.kind === 'record' && el.name === recordName);
+			if (!record) {return;};
+			const shapes = recordShapes(record);
+			const entries: Entry[] = shapes.map((shape, i) => ({
+				id: `shape:${i}`,
+				label: `$(${shape.keyword === 'BOX' ? 'primitive-square' : 'dash'}) ${shape.text.replace(/\s+/g, ' ')}`,
+				description: `line ${shape.attribute.lineIndex + 1}`
+			}));
+			if (entries.length > 0) {entries.push({ label: '', kind: vscode.QuickPickItemKind.Separator });};
+			entries.push({ id: 'add:BOX', label: '$(add) Add Box...' }, { id: 'add:LINE', label: '$(add) Add Line...' });
+			const choice = await pickEntry(entries, lastId, `Boxes and Lines — ${recordName}`,
+				shapes.length > 0 ? 'Choose one to change or delete, or add one' : 'No boxes or lines yet: add one');
+			if (!choice?.id) {return;};
+			lastId = choice.id;
+
+			if (choice.id.startsWith('add:')) {
+				const keyword = choice.id.substring(4) as 'BOX' | 'LINE';
+				if (!await confirmShapesInRecord(record, this.elements)) {continue;};
+				const draft = await this.editShapeDraft(newShapeDraft(keyword, this.uom), true);
+				if (draft) {await this.applyShapeChange(document, record, undefined, shapeKeywordText(draft));};
+				lastId = undefined;
+				continue;
+			};
+
+			const shape = shapes[Number(choice.id.substring(6))];
+			const action = await pickEntry<Entry>([
+				{ id: 'edit', label: '$(edit) Edit...' },
+				{ id: 'goto', label: '$(go-to-file) Go to Source' },
+				{ label: '', kind: vscode.QuickPickItemKind.Separator },
+				{ id: 'delete', label: '$(trash) Delete' }
+			], 'edit', shape.text.replace(/\s+/g, ' '), 'What to do with it');
+			if (action?.id === 'edit') {
+				const args = shape.text.substring(shape.keyword.length + 1, shape.text.length - 1);
+				const draft = await this.editShapeDraft(shapeDraftOf(shape.keyword, args), false);
+				if (draft) {await this.applyShapeChange(document, record, shape, shapeKeywordText(draft));};
+			} else if (action?.id === 'delete') {
+				await this.applyShapeChange(document, record, shape, undefined);
+				lastId = undefined;
+			} else if (action?.id === 'goto') {
+				await RecordPreviewPanel.revealInSourceEditor(shape.attribute.lineIndex);
+				return;
+			};
+		};
+	};
+
+	/** Writes a box or line change in the source (see writeShape), or says why it couldn't. */
+	private async applyShapeChange(document: vscode.TextDocument, record: PrtfRecord, existing: RecordShape | undefined, newText: string | undefined): Promise<void> {
+		if (existing && newText !== undefined && existing.text.replace(/\s+/g, ' ') === newText) {return;};
+		const edit = new vscode.WorkspaceEdit();
+		const problem = writeShape(document, edit, record, existing, newText);
+		if (problem) {
+			vscode.window.showErrorMessage(`PRTF: ${problem}.`);
+			return;
+		};
+		if (!await vscode.workspace.applyEdit(edit)) {
+			vscode.window.showErrorMessage('PRTF: could not apply the change — the document may be read-only.');
+		};
+	};
+
+	/**
+	 * A box's or line's values, one entry each with what it is now, like the page setup: choosing
+	 * one asks for it; "Add"/"Save" ends with the keyword as it stands.
+	 * @returns The values chosen, or undefined when closed without saving
+	 */
+	private async editShapeDraft(start: ShapeDraft, isNew: boolean): Promise<ShapeDraft | undefined> {
+		type Entry = vscode.QuickPickItem & { id?: string };
+		const draft: Record<string, string | undefined> & ShapeDraft = { ...start } as any;
+		const unit = this.uom === '*CM' ? 'cm' : 'in';
+		const measure = (value: string) => value.startsWith('&') ? `${value} (program field)` : `${value} ${unit}`;
+		const measures: [string, string][] = draft.keyword === 'BOX'
+			? [['top', 'Top — down to its top edge'], ['left', 'Left — across to its left edge'], ['bottom', 'Bottom — down to its bottom edge'], ['right', 'Right — across to its right edge']]
+			: [['down', 'Down — to where it starts'], ['across', 'Across — to where it starts'], ['length', 'Length']];
+		let lastId: string | undefined;
+		for (;;) {
+			const entries: Entry[] = measures.map(([id, label]) => ({ id, label, description: measure(draft[id] ?? '') }));
+			if (draft.keyword === 'LINE') {
+				entries.push({ id: 'direction', label: 'Direction', description: draft.direction === '*HRZ' ? '*HRZ — horizontal' : '*VRT — vertical' });
+			};
+			entries.push({ id: 'width', label: 'Line width', description: SPECIAL_LINE_WIDTHS.includes(draft.width.toUpperCase()) ? draft.width : measure(draft.width) });
+			if (draft.keyword === 'LINE') {
+				const defaultPad = draft.direction === '*HRZ' ? '*BOT' : '*RIGHT';
+				entries.push({ id: 'pad', label: 'Width grows to', description: draft.pad ?? `${defaultPad} (default)` });
+			};
+			entries.push({ id: 'color', label: 'Color', description: draft.color ?? '(none: black)' });
+			entries.push({ label: '', kind: vscode.QuickPickItemKind.Separator },
+				{ id: 'save', label: isNew ? `$(check) Add ${draft.keyword}` : '$(check) Save', description: shapeKeywordText(draft) });
+			const choice = await pickEntry(entries, lastId, `${isNew ? 'New' : 'Edit'} ${draft.keyword}`,
+				`Choose a value to change, then ${isNew ? 'Add' : 'Save'} (measures in ${this.uom}, from the page's top left corner)`);
+			if (!choice?.id) {return undefined;};
+			lastId = choice.id;
+
+			switch (choice.id) {
+				case 'save':
+					return draft;
+				case 'direction': {
+					const value = await pickValue(['*HRZ', '*VRT'], draft.direction as string, 'Direction');
+					// The side the width grows to depends on the direction
+					if (value && value !== draft.direction) {draft.direction = value as '*HRZ' | '*VRT'; draft.pad = undefined;};
+					break;
+				};
+				case 'pad': {
+					const sides = draft.direction === '*HRZ' ? ['*BOT', '*TOP'] : ['*RIGHT', '*LEFT'];
+					const value = await pickValue(sides, draft.pad ?? sides[0], 'Which side of the line its width grows to');
+					// The default is left out of the keyword
+					if (value) {draft.pad = value === sides[0] ? undefined : value;};
+					break;
+				};
+				case 'width': {
+					const picked = await pickEntry<Entry>([
+						...SPECIAL_LINE_WIDTHS.map(width => ({ id: width, label: width, description: width === draft.width.toUpperCase() ? 'current' : undefined })),
+						{ id: 'measure', label: 'A measure...', description: SPECIAL_LINE_WIDTHS.includes(draft.width.toUpperCase()) ? undefined : `current: ${draft.width}` }
+					], SPECIAL_LINE_WIDTHS.includes(draft.width.toUpperCase()) ? draft.width.toUpperCase() : 'measure', 'Line width', '*NARROW, *MEDIUM and *WIDE are the printer\'s own widths');
+					if (picked?.id === 'measure') {
+						const value = await this.askShapeMeasure('Line width', SPECIAL_LINE_WIDTHS.includes(draft.width.toUpperCase()) ? '' : draft.width);
+						if (value !== undefined) {draft.width = value;};
+					} else if (picked?.id) {
+						draft.width = picked.id;
+					};
+					break;
+				};
+				case 'color': {
+					const value = await pickShapeColor(draft.color);
+					if (value !== null) {draft.color = value;};
+					break;
+				};
+				default: {
+					const label = measures.find(([id]) => id === choice.id)?.[1] ?? choice.id;
+					const value = await this.askShapeMeasure(label, draft[choice.id] ?? '');
+					if (value !== undefined) {(draft as any)[choice.id] = value;};
+				};
+			};
+		};
+	};
+
+	/** Asks for one measure of a box or line: a number in the file's unit, or &FIELD. */
+	private async askShapeMeasure(title: string, current: string): Promise<string | undefined> {
+		const text = await vscode.window.showInputBox({
+			title,
+			value: current,
+			prompt: `In ${this.uom === '*CM' ? 'centimeters' : 'inches'} (${this.uom}), from 0 to ${maxShapeMeasure(this.uom)}, or a program field (&FIELD) the program sets`,
+			validateInput: value => {
+				const parsed = parseMeasureToken(value, this.uom, maxShapeMeasure(this.uom));
+				return typeof parsed === 'string' ? undefined : parsed.error;
+			}
+		});
+		if (text === undefined) {return undefined;};
+		const parsed = parseMeasureToken(text, this.uom, maxShapeMeasure(this.uom));
+		return typeof parsed === 'string' ? parsed : undefined;
 	};
 
 	/** The page setup in use. */
@@ -2280,6 +2443,74 @@ async function askNumber(title: string, current: number, max: number): Promise<n
 /** e.g. "&TOP 1.5, &BOTTOM 2 (example)" — a record's program fields and their values. */
 function describeProgramValues({ values, examples }: { values: ProgramValues; examples: string[] }): string {
 	return Object.entries(values).map(([name, value]) => `&${name} ${value}${examples.includes(name) ? ' (example)' : ''}`).join(', ');
+};
+
+/** The printer's own line widths for BOX and LINE. */
+const SPECIAL_LINE_WIDTHS = ['*NARROW', '*MEDIUM', '*WIDE'];
+
+/** The largest measure of a BOX or LINE (IBM: 0 to 22.75 inches, 57.79 cm). */
+function maxShapeMeasure(uom: string): number {
+	return uom === '*CM' ? 57.79 : 22.75;
+};
+
+/** e.g. "7 boxes, 1 line" — a record's boxes and lines. */
+function describeShapes(shapes: RecordShape[]): string {
+	const boxes = shapes.filter(s => s.keyword === 'BOX').length;
+	const lines = shapes.length - boxes;
+	const parts = [boxes ? `${boxes} box${boxes === 1 ? '' : 'es'}` : '', lines ? `${lines} line${lines === 1 ? '' : 's'}` : ''].filter(Boolean);
+	return parts.length > 0 ? parts.join(', ') : 'none';
+};
+
+/**
+ * Asks for a box's or line's color: none, a color name, or *RGB red green blue (percentages,
+ * 0 to 100). Keeps a color written another way (*CMYK...) when it's left as it is.
+ * @returns The (*COLOR ...) group, undefined for none, or null when cancelled
+ */
+async function pickShapeColor(current: string | undefined): Promise<string | undefined | null> {
+	type Entry = vscode.QuickPickItem & { id?: string };
+	const names = Object.keys(COLOR_NAMES);
+	const currentName = current?.match(/^\(\s*\*COLOR\s+([A-Z]{3})\s*\)$/i)?.[1]?.toUpperCase();
+	const currentRgb = current?.match(/^\(\s*\*COLOR\s+\*RGB\s+([^)]*?)\s*\)$/i)?.[1];
+	const picked = await pickEntry<Entry>([
+		{ id: 'none', label: '(none)', description: 'black' },
+		...names.map(name => ({ id: name, label: name })),
+		{ id: 'rgb', label: '*RGB...', description: currentRgb ? `current: ${currentRgb}` : 'red, green and blue, each 0 to 100' }
+	], currentRgb ? 'rgb' : currentName ?? (current ? undefined : 'none'), 'Color', current ? `Now: ${current}` : 'Now: none (black)');
+	if (!picked?.id) {return null;};
+	if (picked.id === 'none') {return undefined;};
+	if (picked.id !== 'rgb') {return `(*COLOR ${picked.id})`;};
+	const text = await vscode.window.showInputBox({
+		title: '*RGB — red, green and blue',
+		value: currentRgb ?? '',
+		prompt: 'Three percentages, 0 to 100: 0 0 0 is black, 100 100 100 white (e.g. 95 95 95, a very light grey)',
+		validateInput: value => {
+			const levels = value.trim().split(/\s+/).map(Number);
+			return levels.length === 3 && levels.every(n => Number.isInteger(n) && n >= 0 && n <= 100) ? undefined : 'Three whole numbers from 0 to 100';
+		}
+	});
+	if (text === undefined) {return null;};
+	return `(*COLOR *RGB ${text.trim().split(/\s+/).join(' ')})`;
+};
+
+/**
+ * Before a record gets its first box or line: with BOX or LINE, every field and constant of the
+ * record has to be placed with POSITION, and spacing keywords can't be used (IBM DDS). Says what
+ * isn't so, and asks whether to add it anyway.
+ */
+async function confirmShapesInRecord(record: PrtfRecord, elements: PrtfElement[]): Promise<boolean> {
+	const items = elements.filter((el): el is PrtfField | PrtfConstant =>
+		(el.kind === 'field' || el.kind === 'constant') && el.recordname === record.name && !(el.kind === 'field' && el.programToSystem));
+	const unplaced = items.filter(item => currentPositionArgs(item) === undefined).length;
+	const spacing = [record, ...items].some(el => (el.attributes ?? []).some(attr => /\b(SPACEA|SPACEB|SKIPA|SKIPB)\(/i.test(attr.value)));
+	if (unplaced === 0 && !spacing) {return true;};
+	const problems = [
+		unplaced > 0 ? `${unplaced} field(s) or constant(s) placed by Line and Position, not POSITION` : '',
+		spacing ? 'spacing keywords (SPACEB, SKIPB...)' : ''
+	].filter(Boolean).join(' and ');
+	const answer = await vscode.window.showWarningMessage(
+		`With BOX or LINE in a record, every field and constant has to be placed with POSITION, and spacing keywords can't be used. ${record.name} has ${problems}: CRTPRTF will reject it until they're changed.`,
+		{ modal: true }, 'Add Anyway');
+	return answer === 'Add Anyway';
 };
 
 /** Shows the Actions menu and runs the chosen entry. */
