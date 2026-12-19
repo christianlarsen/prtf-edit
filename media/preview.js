@@ -72,10 +72,9 @@ pendingRefsBtn.addEventListener('click', () => {
 	vscode.postMessage({ type: 'resolveAllReferencedFields' });
 });
 
-// ---- Toolbar row 2: page size, overlay ----
-const rowsInput = document.getElementById('rows');
-const colsInput = document.getElementById('cols');
-const overflowInput = document.getElementById('overflow');
+// ---- Toolbar row 2: page setup, overlay ----
+const pageSetupBtn = document.getElementById('pageSetupBtn');
+const pageSetupSummary = document.getElementById('pageSetupSummary');
 const overlaySelect = document.getElementById('overlaySelect');
 const overlayRepeatToggle = document.getElementById('overlayRepeatToggle');
 
@@ -86,17 +85,16 @@ overlaySelect.addEventListener('change', e => {
 	vscode.postMessage({ type: 'setOverlay', recordName: e.target.value || null });
 	overlayRepeatToggle.disabled = !e.target.value;
 });
-function postPageSize() {
-	vscode.postMessage({
-		type: 'setPageSize',
-		rows: Number(rowsInput.value),
-		cols: Number(colsInput.value),
-		overflow: Number(overflowInput.value)
-	});
+
+/** One line for the toolbar: e.g. "*SCS · 66 x 132 · Overflow 60 · 6 LPI · 10 CPI". */
+function pageSetupText(setup) {
+	return setup.devtype + ' · ' + setup.rows + ' x ' + setup.cols + ' · Overflow ' + setup.overflow
+		+ ' · ' + setup.lpi + ' LPI · ' + setup.cpi + ' CPI';
 };
-rowsInput.addEventListener('change', postPageSize);
-colsInput.addEventListener('change', postPageSize);
-overflowInput.addEventListener('change', postPageSize);
+
+pageSetupBtn.addEventListener('click', () => {
+	vscode.postMessage({ type: 'openPageSetup' });
+});
 
 // ---- Indicators ----
 const indicatorsLabel = document.getElementById('indicatorsLabel');
@@ -149,7 +147,6 @@ document.querySelector('.pf-page-flex-row').addEventListener('click', e => {
 // instead of a single one — see collectComposedPageItems ----
 const composeToggle = document.getElementById('composeToggle');
 const overlayLabel = document.getElementById('overlayLabel');
-const overflowLabel = document.getElementById('overflowLabel');
 const sequenceBar = document.getElementById('sequenceBar');
 const sequenceRows = document.getElementById('sequenceRows');
 const addSequenceRowBtn = document.getElementById('addSequenceRowBtn');
@@ -230,9 +227,6 @@ addSequenceRowBtn.addEventListener('click', () => {
 
 function setComposeMode(active) {
 	overlayLabel.style.display = active ? 'none' : '';
-	// Overflow/page length only means anything once several record instances are chained
-	// onto a page — the reverse of overlayLabel, which only makes sense outside composition.
-	overflowLabel.style.display = active ? '' : 'none';
 	sequenceBar.classList.toggle('visible', active);
 	addConstantBtn.disabled = active;
 	addFieldBtn.disabled = active;
@@ -646,8 +640,7 @@ function applyRender(data) {
 	afpdsWarning.style.display = data.afpdsKeywords.length > 0 ? '' : 'none';
 
 	// What's on the page, and its size
-	info.textContent = (data.sequence.length > 0 ? 'Sequence of ' + data.sequence.length + ' records' : data.recordName)
-		+ ' · ' + data.rows + ' x ' + data.cols;
+	info.textContent = data.sequence.length > 0 ? 'Sequence of ' + data.sequence.length + ' records' : data.recordName;
 
 	// Referenced fields whose length isn't known yet: a warning, clicked to resolve them all
 	const pending = data.pendingReferencedCount || 0;
@@ -662,9 +655,10 @@ function applyRender(data) {
 	zoomPercent = data.zoomPercent;
 	fitScreenBtn.classList.toggle('active', fitToScreenActive);
 	zoomInput.value = zoomPercent;
-	rowsInput.value = data.rows;
-	colsInput.value = data.cols;
-	overflowInput.value = data.overflowLine;
+	pageSetupSummary.textContent = pageSetupText(data.pageSetup) + (data.pageSetupSaved ? '' : ' (default)');
+	pageSetupSummary.title = data.pageSetupSaved
+		? 'Saved for this source'
+		: 'Not saved: the default for this source (its PAGESIZE, or the size that fits everything in it)';
 	fillOverlayOptions(data);
 	fillIndicators(data);
 	composeToggle.checked = data.sequence.length > 0;

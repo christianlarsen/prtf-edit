@@ -30,6 +30,9 @@ interface MinimalIBMiConnection {
 	runSQL(statements: string | string[], options?: { bindings?: (string | number | null)[] }): Promise<Record<string, string | number | null>[]>;
 	/** The connection's own settings — only its current library and library list are read here. */
 	getConfig?(): { currentLibrary?: string; libraryList?: string[] } | undefined;
+	/** The host and the connection's name, to tell one system's members from another's. */
+	currentHost?: string;
+	currentConnectionName?: string;
 };
 
 /** The slice of Code for i's exported API this module actually calls. */
@@ -46,6 +49,12 @@ interface MinimalCodeForIBMi {
 export function getIBMiConnection(): MinimalIBMiConnection | undefined {
 	const codeForIBMi = vscode.extensions.getExtension<MinimalCodeForIBMi>(CODE_FOR_IBMI_EXTENSION_ID);
 	return codeForIBMi?.exports?.instance?.getConnection();
+};
+
+/** The connected system's host (or the connection's name), if there's a connection. */
+export function getIBMiSystemName(): string | undefined {
+	const connection = getIBMiConnection();
+	return connection?.currentHost || connection?.currentConnectionName || undefined;
 };
 
 // ---- Referenced fields (R in position 29, REFFLD/REF) ----

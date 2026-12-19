@@ -40,7 +40,8 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
 
 **Opening it**
   - Click the preview icon on a record in the tree, or the **"Preview (PRTF-edit)"** CodeLens above the record's `A` line in the source (shown next to any other extension's own "Preview" CodeLens, so both stay available).
-  - The record is drawn on a character grid at the page size you choose (rows × columns, default 66×132).
+  - The record is drawn on a character grid at the size of the printer file's page.
+  - **"📄 Page setup..."** sets that page: device type, length and width, overflow line, lines and characters per inch, the way `CRTPRTF` sets them. It's kept for each source in VS Code (the source isn't changed), so every printer file opens on its own page. Until one is saved, the default is the source's `PAGESIZE`, or the size that fits everything in it (at least 66×132), with `*SCS`, 6 LPI and 10 CPI; "Reset to default" goes back to it.
 
 **What it shows**
   - Fields as `O` or `6` placeholders (the familiar SDA/DFU convention); hover one for its name and description.
@@ -74,7 +75,7 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
 **Several records at once**
   - "Overlay": another record dimmed behind the one you're editing, to check alignment — e.g. a header against the detail line printed below it. "🔁 Repeat" tiles the overlay down the whole page.
   - Double-click the overlay, anywhere from the row where it starts downward, to switch to it: it becomes the record you're editing, and the one you left becomes the overlay.
-  - "Compose sequence": several records together, each with its own repeat count, the way they print one after another (a header, several detail rows, a total line), with page breaks once the content passes the page length and optional headers repeated on every page.
+  - "Compose sequence": several records together, each with its own repeat count, the way they print one after another (a header, several detail rows, a total line), with page breaks once the content passes the overflow line and optional headers repeated on every page.
 
 **The panel**
   - "📏 Ruler" for row and column numbers alongside the page.
@@ -156,7 +157,7 @@ This extension is under active development — some DDS keywords aren't supporte
 
 - Wider keyword coverage — most of what's left is the large AFPDS-only graphics/resource surface (`AFPRSC`, `BOX`, `LINE`, `GDF`, `OVERLAY`, `PAGSEG`, `POSITION`, barcodes, DBCS), which is out of scope for now.
 - Remaining printer-control keywords not yet editable from the tree: `PRTQLTY`, `LPI`, `CPI`, `DUPLEX`, `DRAWER`, `OUTBIN`, `CDEFNT`, `CHRSIZ`, `DFNCHR`, `FNTCHRSET`, `FONTNAME`, `CCSID`, and a handful of others.
-- Persisting STRRLU-style "compilation data" (`DEVTYPE`, `PAGESIZE`, lines/characters per inch, overflow line, ...) directly in the source, the way STRRLU itself does — RDi doesn't offer this either, so it'd be a genuine gap this extension could close.
+- Reading the page setup from the printer file already created on the IBM i, when there's a connection.
 - Bug fixes as they turn up.
 - Many new features to come!
 
