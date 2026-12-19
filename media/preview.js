@@ -86,10 +86,10 @@ overlaySelect.addEventListener('change', e => {
 	overlayRepeatToggle.disabled = !e.target.value;
 });
 
-/** One line for the toolbar: e.g. "*SCS · 66 x 132 · Overflow 60 · 6 LPI · 10 CPI". */
+/** One line for the toolbar: e.g. "*SCS · 66 x 132 · Overflow 60 · 6 LPI · 10 CPI · *INCH". */
 function pageSetupText(setup) {
 	return setup.devtype + ' · ' + setup.rows + ' x ' + setup.cols + ' · Overflow ' + setup.overflow
-		+ ' · ' + setup.lpi + ' LPI · ' + setup.cpi + ' CPI';
+		+ ' · ' + setup.lpi + ' LPI · ' + setup.cpi + ' CPI · ' + setup.uom;
 };
 
 pageSetupBtn.addEventListener('click', () => {

@@ -23,7 +23,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
+import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
  * standard wide computer paper — both just starting points, editable in the toolbar). */
@@ -985,6 +985,7 @@ export class RecordPreviewPanel {
 	private devtype = DEFAULT_DEVTYPE;
 	private lpi = DEFAULT_LPI;
 	private cpi = DEFAULT_CPI;
+	private uom = DEFAULT_UOM;
 	/** Whether the page setup shown was saved for this source (otherwise it's the default). */
 	private pageSetupSaved = false;
 	/** The source whose page setup is applied (see loadPageSetup), as pageSetupSourceKey gives it. */
@@ -1526,7 +1527,8 @@ export class RecordPreviewPanel {
 				{ id: 'cols', label: 'Page width', description: `${setup.cols} positions` },
 				{ id: 'overflow', label: 'Overflow line', description: String(setup.overflow) },
 				{ id: 'lpi', label: 'Lines per inch', description: String(setup.lpi) },
-				{ id: 'cpi', label: 'Characters per inch', description: String(setup.cpi) }
+				{ id: 'cpi', label: 'Characters per inch', description: String(setup.cpi) },
+				{ id: 'uom', label: 'Unit of measure', description: `${setup.uom} (for BOX, LINE, POSITION...)` }
 			];
 			const source = ExtensionState.lastPrtfDocument?.uri;
 			const printerFile = source ? printerFileOfSource(source) : undefined;
@@ -1561,6 +1563,11 @@ export class RecordPreviewPanel {
 				case 'cpi': {
 					const value = await pickValue(CPI_VALUES, setup.cpi, 'Characters per inch (CPI)');
 					if (value !== undefined) {await this.storePageSetup({ ...setup, cpi: value });};
+					break;
+				};
+				case 'uom': {
+					const value = await pickValue(UOM_VALUES, setup.uom, 'Unit of measure (UOM)');
+					if (value !== undefined) {await this.storePageSetup({ ...setup, uom: value });};
 					break;
 				};
 				case 'rows': {
@@ -1611,7 +1618,7 @@ export class RecordPreviewPanel {
 
 	/** The page setup in use. */
 	private get pageSetup(): PageSetup {
-		return { devtype: this.devtype, rows: this.rows, cols: this.cols, overflow: this.overflowLine, lpi: this.lpi, cpi: this.cpi };
+		return { devtype: this.devtype, rows: this.rows, cols: this.cols, overflow: this.overflowLine, lpi: this.lpi, cpi: this.cpi, uom: this.uom };
 	};
 
 	private applyPageSetup(setup: PageSetup): void {
@@ -1621,6 +1628,7 @@ export class RecordPreviewPanel {
 		this.overflowLine = setup.overflow;
 		this.lpi = setup.lpi;
 		this.cpi = setup.cpi;
+		this.uom = setup.uom;
 	};
 
 	/** The page setup of a source with none saved: its PAGESIZE, or the size that fits everything
@@ -1932,7 +1940,7 @@ function printerFileOfSource(source: vscode.Uri): { name: string; library?: stri
 
 /** One line for a page setup, e.g. "*SCS · 66 x 132 · Overflow 60 · 6 LPI · 10 CPI". */
 function describePageSetup(setup: PageSetup): string {
-	return `${setup.devtype} · ${setup.rows} x ${setup.cols} · Overflow ${setup.overflow} · ${setup.lpi} LPI · ${setup.cpi} CPI`;
+	return `${setup.devtype} · ${setup.rows} x ${setup.cols} · Overflow ${setup.overflow} · ${setup.lpi} LPI · ${setup.cpi} CPI · ${setup.uom}`;
 };
 
 /** Shows a menu with `activeId`'s entry highlighted (so a menu shown again stays where it was). */
