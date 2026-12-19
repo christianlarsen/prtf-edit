@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Page setup** in the preview ("📄 Page setup..."): the device type, page length and width, overflow line, and lines and characters per inch of the printer file, the way `CRTPRTF` sets them. Kept for each source in VS Code (the source isn't changed), so every printer file opens on its own page; "Reset to default" goes back to the source's `PAGESIZE`, or the size that fits everything in it. It takes the place of the Rows, Cols and Overflow boxes in the toolbar, and the toolbar shows it in one line.
 - **"Read from IBM i"** in the page setup: with a connection, takes the device type, page size, overflow line, LPI and CPI from the printer file already created with the source's name (looked for in the member's library, then in the library list), through `DSPFD` to `QTEMP`, and saves them for the source. A page measured in inches or centimeters (`PAGESIZE(... *UOM)`) becomes lines and positions at its LPI and CPI.
 - **Unit of measure** in the page setup (`*INCH` or `*CM`, as `UOM` on `CRTPRTF`): the unit the AFPDS keywords (`BOX`, `LINE`, `POSITION`...) measure in. "Read from IBM i" reads it too.
+- **AFPDS boxes and lines** in the preview: `BOX` and `LINE` are drawn over the page, measured in the page setup's unit and placed at its lines and characters per inch, with their line width (on the inside of a box; `*TOP`/`*BOT`, `*LEFT`/`*RIGHT` for a line; `*NARROW`, `*MEDIUM` and `*WIDE` as 1, 2 and 3 pixels) and a named color. Hovering one shows its keyword; clicking it goes to it in the source. Only one whose values come from program fields (`&FIELD`) stays in the "AFPDS keywords" warning. Checked against the spooled file shown as PDF.
+
+### Fixed
+- A keyword continued on the next line with `+` (not only `-`) is read whole, as DDS allows.
 
 ## [1.0.0] - 2026-12-17
 

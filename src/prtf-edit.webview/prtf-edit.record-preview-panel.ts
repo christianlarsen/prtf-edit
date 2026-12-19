@@ -23,6 +23,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
+import { collectAfpdsShapes, AfpdsShape, ShapeRect, ShapeWidth } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
@@ -1684,7 +1685,15 @@ export class RecordPreviewPanel {
 		// findUnsupportedAfpdsKeywordsInRecord. Scoped to the single previewed record, same as the
 		// spacing badges just below; a composed sequence can mix several records, so there's no one
 		// record to point the warning at there.
-		const unsupportedAfpdsKeywords = !composing ? findUnsupportedAfpdsKeywordsInRecord(this.elements, this.recordName) : [];
+		// BOX and LINE are drawn over the page (see renderAfpdsShapesHtml): they stay in that
+		// warning only when one of them can't be (a value from a program field, say).
+		const previewedRecord = records.find(r => r.name === this.recordName);
+		const afpdsShapes = !composing && previewedRecord
+			? collectAfpdsShapes(previewedRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, liveIndicators), this.uom)
+			: { shapes: [], notDrawn: [] };
+		const unsupportedAfpdsKeywords = (!composing ? findUnsupportedAfpdsKeywordsInRecord(this.elements, this.recordName) : [])
+			.filter(keyword => (keyword !== 'BOX' && keyword !== 'LINE') || afpdsShapes.notDrawn.includes(keyword));
+		const afpdsShapesHtml = renderAfpdsShapesHtml(afpdsShapes.shapes, this.lpi, this.cpi);
 
 		// Record- and file-level spacing badges (see field/constant's own corner spacing arrow) — shown
 		// only outside composition, where "the current record"/"the file" are still single,
@@ -1744,7 +1753,7 @@ export class RecordPreviewPanel {
 				`<div class="pf-ruler-corner"></div>` +
 				`<div class="pf-ruler-line">${rulerLineHtml}</div>` +
 				`<div class="pf-gutter">${gutterCellsHtml}</div>` +
-				`<div class="page">${rowsHtml}</div>` +
+				`<div class="page">${rowsHtml}${pageNum === 1 ? afpdsShapesHtml : ''}</div>` +
 				`</div></div>`;
 		}).join('');
 
@@ -1924,6 +1933,36 @@ function describeIndicators(indicators: PrtfIndicator[] | undefined): string {
 
 /** One entry of the Actions menu: what it says and what it does (a separator does nothing). */
 type ActionItem = vscode.QuickPickItem & { run?: () => unknown };
+
+/**
+ * BOX and LINE drawn over the page, in a layer the size of its character grid: a measure in
+ * inches is so many lines down (at the file's LPI) and so many characters across (at its CPI), in
+ * the grid's own units (--pf-row, --pf-col), so the shapes keep their place at any zoom. A line
+ * width is never less than a pixel, so it's always seen.
+ */
+function renderAfpdsShapesHtml(shapes: AfpdsShape[], lpi: number, cpi: number): string {
+	if (shapes.length === 0) {return '';};
+	const along = (inches: number, perInch: number, unit: string) => `calc(${+(inches * perInch).toFixed(4)} * var(${unit}))`;
+	const size = (value: number | ShapeWidth, perInch: number, unit: string): string => {
+		if (typeof value === 'number') {return `max(1px, ${along(value, perInch, unit)})`;};
+		return 'px' in value ? `${value.px}px` : `max(1px, ${along(value.inches, perInch, unit)})`;
+	};
+	const fromEnd = (value: number | ShapeWidth) => typeof value !== 'number' && Boolean(value.fromEnd);
+	const rectStyle = (rect: ShapeRect): string => {
+		const height = size(rect.height, lpi, '--pf-row');
+		const width = size(rect.width, cpi, '--pf-col');
+		const top = along(rect.top, lpi, '--pf-row');
+		const left = along(rect.left, cpi, '--pf-col');
+		return `top:${fromEnd(rect.height) ? `calc(${top} - ${height})` : top};` +
+			`left:${fromEnd(rect.width) ? `calc(${left} - ${width})` : left};` +
+			`height:${height};width:${width}`;
+	};
+	const html = shapes.map(shape => shape.rects.map(rect =>
+		`<div class="pf-afp-shape" data-shape-line="${shape.lineIndex}" title="${escapeHtml(shape.text)}"` +
+		` style="${rectStyle(rect)}${shape.color ? `;background:${shape.color}` : ''}"></div>`
+	).join('')).join('');
+	return `<div class="pf-afp-layer">${html}</div>`;
+};
 
 /**
  * The printer file a source compiles into: the member's (or file's) name, and for an IBM i member

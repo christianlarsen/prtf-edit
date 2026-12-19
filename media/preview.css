@@ -302,6 +302,28 @@ body {
 .pf-line {
 	padding: 0 6px;
 }
+/* BOX and LINE (AFPDS), drawn over the character grid: placed from the grid's own top-left
+   corner (inside .page's padding) in rows and characters — one row is the line height, one
+   character 1ch of the page's monospace font — so they scale with it (see renderAfpdsShapesHtml). */
+.pf-afp-layer {
+	--pf-row: 1.35em;
+	--pf-col: 1ch;
+	position: absolute;
+	top: 4px;
+	left: 6px;
+	right: 6px;
+	bottom: 4px;
+	pointer-events: none;
+}
+.pf-afp-shape {
+	position: absolute;
+	background: #000000;
+	pointer-events: auto;
+	cursor: pointer;
+}
+.pf-afp-shape:hover {
+	outline: 2px solid rgba(51, 122, 255, 0.5);
+}
 .pf-item {
 	position: relative;
 	cursor: pointer;
