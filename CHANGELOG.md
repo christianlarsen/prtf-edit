@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A keyword split over two lines in the middle of a name, such as `REFFLD(record/field library/file)` when it doesn't fit in the 80 columns, is joined back whole. A `+` at the end of a line added a blank where the name was split, so the referenced file wasn't found; now `+` goes on from the next line's first nonblank character, and `-` from its position 45, as DDS defines them.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added
