@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-21
+
 ### Fixed
 - A `REFFLD` on its own line, under its field (as STRRLU writes a source, each keyword on its line), names the referenced file: it was only looked for on the field's own line, so the field was looked up in the same source and "not found".
 - A "+n" after a field with `EDTCDE` or `EDTWRD` on its own line counts from the field's edited width, as when it's on the field's line.

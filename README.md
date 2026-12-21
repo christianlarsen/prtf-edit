@@ -174,8 +174,9 @@ This extension is under active development — some DDS keywords aren't supporte
 See the full changelog [here](./CHANGELOG.md).
 
 ### Latest
-**1.1.1** - 2026-12-21
-- Fixed: a keyword split over two lines in the middle of a name, such as a long `REFFLD(record/field library/file)`, is read whole, so its referenced field resolves.
+**1.1.2** - 2026-12-21
+- Fixed: a `REFFLD` on its own line under its field, as STRRLU writes it, names the referenced file, so the field resolves from the IBM i.
+- Fixed: a "+n" after a field with `EDTCDE` or `EDTWRD` on its own line counts from the field's edited width.
 
 ---
 
