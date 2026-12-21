@@ -56,7 +56,15 @@ function isConstantIdentityText(text: string): boolean {
  * "+n" column chaining even though row resolution for flow-mode records happens later, in
  * resolveFlowModePositions.
  */
-let lastPositionInRecord: { row: number | undefined; col: number; length: number } | undefined;
+let lastPositionInRecord: {
+    row: number | undefined;
+    col: number;
+    length: number;
+    /** Its keywords so far, and its printed width from them: keywords on the lines after it
+     * (EDTCDE, EDTWRD...) can change it, see parseAttributeElement */
+    attributes?: PrtfAttribute[];
+    widthOf?: (attributes: PrtfAttribute[]) => number;
+} | undefined;
 
 /**
  * AND-groups accumulated so far from indicator-only continuation lines (position 7 = 'A'/blank,
@@ -155,6 +163,12 @@ export function parseDocument(text: string): PrtfElement[] {
     prtfElements.push(...parsedElements);
 
     linkAttributesToParents(prtfElements);
+    // A REFFLD on its own line, after its field's: read once the field has all its keywords
+    for (const element of prtfElements) {
+        if (element.kind === 'field' && element.referenced) {
+            element.refTarget = parseReffldTarget(element.attributes, element.name);
+        };
+    };
     resolveFlowModePositions(prtfElements);
     assignRecordEndIndices(prtfElements, lines.length);
 
@@ -415,7 +429,8 @@ function parseFieldElement(
     if (resolvedCol !== undefined) {
         // "+n" after an edited field counts from its edited width (9,2 with EDTCDE(J) prints
         // "9,999,999.99-", 13 positions), not from its length
-        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: fieldPrintedWidth({ length, decimals }, attributes) };
+        const widthOf = (keywords: PrtfAttribute[]) => fieldPrintedWidth({ length, decimals }, keywords);
+        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: widthOf(attributes), attributes, widthOf };
     };
 
     const element = {
@@ -468,8 +483,9 @@ function parseConstantElement(
 
     if (resolvedCol !== undefined) {
         // PAGNBR with EDTCDE prints at its edited width ("9,999" with a thousands separator)
-        const pagnbrWidth = pagnbrPrintedWidth([...inlineKeywordAttributes, ...leadingAttributes, ...(attributes ?? [])]);
-        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: pagnbrWidth ?? constantPrintedWidth(fullValue) };
+        const ownAttributes = [...inlineKeywordAttributes, ...leadingAttributes, ...(attributes ?? [])];
+        const widthOf = (keywords: PrtfAttribute[]) => pagnbrPrintedWidth(keywords) ?? constantPrintedWidth(fullValue);
+        lastPositionInRecord = { row: resolvedRow, col: resolvedCol, length: widthOf(ownAttributes), attributes: ownAttributes, widthOf };
     };
 
     const element = {
@@ -602,6 +618,13 @@ function parseAttributeElement(
         // Belongs to the record itself (if no field/constant precedes it) or the last field/
         // constant — linkAttributesToParents(), run once the whole document is parsed, sorts that
         // out and merges it into the right parent's own `attributes`.
+        // An edit keyword on its own line still changes the width of the field before it, which
+        // a "+n" after it counts from
+        if (lastPositionInRecord?.widthOf) {
+            const keywords = [...(lastPositionInRecord.attributes ?? []), ...attributes];
+            lastPositionInRecord = { ...lastPositionInRecord, attributes: keywords, length: lastPositionInRecord.widthOf(keywords) };
+        };
+
         const maxLastLineIndex = attributes.reduce(
             (max, attr) => Math.max(max, attr.lastLineIndex ?? lineIndex),
             lineIndex

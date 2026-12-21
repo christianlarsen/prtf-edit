@@ -198,3 +198,31 @@ suite('Parser: keywords continued on the next line', () => {
 		assert.strictEqual(reffldOf("TEXT('Customer -", "   name')").value, "TEXT('Customer    name')");
 	});
 });
+
+suite('Parser: keywords on the lines after a field', () => {
+	// As STRRLU writes a source: each keyword on its own line, under its field
+	const elements = parseDocument(source(
+		srcLine({ 17: 'R', 19: 'HEADER', 45: 'SKIPB(3)' }),
+		srcLine({ 7: ' ', 8: ' 79', 19: 'RCNIF', 29: 'R', 38: 'O', 42: ' 87' }),
+		srcLine({ 45: 'REFFLD(RRFRACA/RCNIF QS36F/RFRACA)' }),
+		srcLine({ 45: 'CHRID' }),
+		srcLine({ 19: 'CDNOMB', 29: 'R', 38: 'O', 39: '  2', 42: ' 49' }),
+		srcLine({ 45: 'REFFLD(RCLIENDI/CDNOMB QS36F/CLIEND-' }),
+		srcLine({ 45: 'IR)' }),
+		srcLine({ 19: 'AMOUNT', 30: '    9', 35: 'S', 36: ' 2', 38: 'O', 39: '  3', 42: '  1' }),
+		srcLine({ 45: 'EDTCDE(J)' }),
+		srcLine({ 42: ' +2', 45: "'<- AMOUNT'" })
+	));
+
+	test('a REFFLD on its own line names the referenced file', () => {
+		assert.deepStrictEqual(fieldNamed(elements, 'RCNIF').refTarget,
+			{ fieldName: 'RCNIF', recordFormat: 'RRFRACA', file: 'RFRACA', library: 'QS36F' });
+		assert.deepStrictEqual(fieldNamed(elements, 'CDNOMB').refTarget,
+			{ fieldName: 'CDNOMB', recordFormat: 'RCLIENDI', file: 'CLIENDIR', library: 'QS36F' });
+	});
+
+	test('"+n" after a field counts from its edited width, with EDTCDE on its own line', () => {
+		// AMOUNT prints "9,999,999.99-" (13 positions) from 1: the constant 2 after it, at 16
+		assert.strictEqual(constantsOf(elements, 'HEADER')[0].column, 16);
+	});
+});
