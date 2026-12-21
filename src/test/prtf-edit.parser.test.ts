@@ -170,3 +170,31 @@ suite('Parser: edited widths, as STRRLU shows them', () => {
 		});
 	});
 });
+
+suite('Parser: keywords continued on the next line', () => {
+	const reffldOf = (...keywordLines: string[]) => {
+		const [first, ...rest] = keywordLines;
+		const elements = parseDocument(source(
+			srcLine({ 17: 'R', 19: 'DETAIL' }),
+			srcLine({ 19: 'CUSNAM', 29: 'R', 38: 'O', 39: '  1', 42: '  2', 45: first }),
+			...rest.map(text => srcLine({ 45: text }))
+		));
+		const field = elements.find(el => el.kind === 'field') as any;
+		return { value: field.attributes[0].value, target: field.refTarget };
+	};
+	const qualified = { fieldName: 'CUSNAME', recordFormat: 'CUSREC', file: 'CUSTOMERS', library: 'SALESLIB' };
+
+	test('split between its parameters, with + or -', () => {
+		assert.deepStrictEqual(reffldOf('REFFLD(CUSREC/CUSNAME +', 'SALESLIB/CUSTOMERS)').target, qualified);
+		assert.deepStrictEqual(reffldOf('REFFLD(CUSREC/CUSNAME -', 'SALESLIB/CUSTOMERS)').target, qualified);
+	});
+
+	test('split in the middle of a name: joined back whole', () => {
+		assert.deepStrictEqual(reffldOf('REFFLD(CUSREC/CUSNAME SALESLIB/CUS+', '      TOMERS)').target, qualified);
+		assert.deepStrictEqual(reffldOf('REFFLD(CUSREC/CUSNAME SALESLIB/CUS-', 'TOMERS)').target, qualified);
+	});
+
+	test('after -, the next line\'s leading blanks are kept', () => {
+		assert.strictEqual(reffldOf("TEXT('Customer -", "   name')").value, "TEXT('Customer    name')");
+	});
+});

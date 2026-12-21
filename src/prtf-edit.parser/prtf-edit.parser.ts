@@ -663,18 +663,23 @@ function extractAttributes(
 
     let rawAttributeText = '';
     let currentIndex = startIndex;
+    let dropLeadingBlanks = false;
 
     while (currentIndex < lines.length) {
         const line = lines[currentIndex];
         const trimmed = line.substring(5);
-        const attributePart = trimmed.substring(39, 75);
+        const keywordArea = trimmed.substring(39, 75);
+        // After a '+', the next line goes on from its first nonblank character
+        const attributePart: string = dropLeadingBlanks ? keywordArea.trimStart() : keywordArea;
 
         // A keyword area ending in '-' or '+' goes on in the next line's (DDS continuation: '-'
-        // keeps the next line's leading blanks, '+' drops them — a blank between keyword
-        // parameters either way, so both are joined the same here)
-        const trimmedPart = attributePart.trimEnd();
+        // from its position 45, blanks included; '+' from its first nonblank character). The
+        // blanks before the '-' or '+' are kept, and nothing is added: a name split in the middle
+        // ("LIB/CUS+" then "TOMERS)") is joined back whole.
+        const trimmedPart: string = attributePart.trimEnd();
         const continues = trimmedPart.endsWith('-') || trimmedPart.endsWith('+');
-        rawAttributeText += continues ? trimmedPart.slice(0, -1) + (trimmedPart.endsWith('+') ? ' ' : '') : attributePart;
+        dropLeadingBlanks = trimmedPart.endsWith('+');
+        rawAttributeText += continues ? trimmedPart.slice(0, -1) : attributePart;
 
         if (!continues) {break;}
         currentIndex++;
