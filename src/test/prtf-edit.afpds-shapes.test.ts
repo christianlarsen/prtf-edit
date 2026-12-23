@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, findFont, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, findFont, programFieldsOfRecord, recordProgramValues, collectAfpdsResources, RESOURCE_UNKNOWN_SIZE } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { collectPageItems } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 import { srcLine, source, recordNamed, useDefaultSettings } from './prtf-edit.test-helpers';
 
@@ -239,3 +239,51 @@ suite('AFPDS: FONT', () => {
 	});
 });
 
+
+suite('AFPDS: images, page segments and overlays', () => {
+	const recordOf = (...lines: string[]) => parseDocument(source(srcLine({ 17: 'R', 19: 'LOGO' }), ...lines.map(text => srcLine({ 45: text }))))
+		.find(el => el.kind === 'record') as any;
+	const resourcesOf = (record: any, values?: Record<string, number>, uom = '*INCH') =>
+		collectAfpdsResources(record.attributes ?? [], () => true, uom, values);
+
+	test('PAGSEG and OVERLAY: placed down and across, at a standard size', () => {
+		const { resources } = resourcesOf(recordOf('PAGSEG(MYLIB/PAGSEG5 3.527 4.162)', 'OVERLAY(MYOVL 11.219 0.2)'));
+		assert.deepStrictEqual(resources.map(r => [r.keyword, r.name, r.top, r.left, r.sizeKnown]),
+			[['PAGSEG', 'MYLIB/PAGSEG5', 3.527, 4.162, false], ['OVERLAY', 'MYOVL', 11.219, 0.2, false]]);
+		assert.strictEqual(resources[0].width, RESOURCE_UNKNOWN_SIZE.width);
+	});
+
+	test('AFPRSC: its type, path and *SIZE (width then height)', () => {
+		const [image] = resourcesOf(recordOf("AFPRSC('logo.jpg' *JFIF 0.5 6.0 +", "(*SIZE 1.50 1.00) +", "(*PATH '/home/me/img'))")).resources;
+		assert.deepStrictEqual([image.name, image.type, image.path, image.top, image.left, image.width, image.height, image.sizeKnown],
+			["'logo.jpg'", '*JFIF', "'/home/me/img'", 0.5, 6, 1.5, 1, true]);
+	});
+
+	test('PAGSEG\'s *SIZE is height then width; a quarter turn swaps them', () => {
+		const [segment, turned] = resourcesOf(recordOf('PAGSEG(SIGN 9.0 1.0 (*SIZE 0.5 2.0))', 'PAGSEG(SIGN 9.0 4.0 (*SIZE 0.5 2.0)+', '(*ROTATION 90))')).resources;
+		assert.deepStrictEqual([segment.width, segment.height], [2, 0.5]);
+		assert.deepStrictEqual([turned.width, turned.height, turned.rotation], [0.5, 2, 90]);
+	});
+
+	test('measures from program fields take their values; names and paths are not program values', () => {
+		const elements = parseDocument(source(
+			srcLine({ 17: 'R', 19: 'LOGO' }),
+			srcLine({ 45: 'AFPRSC(&IMG *JFIF &ROW &COL -' }),
+			srcLine({ 45: '(*SIZE 1.50 1.00) (*ROTATION &ROT) -' }),
+			srcLine({ 45: '(*PATH &PATH))' }),
+			srcLine({ 19: 'IMG', 30: '  150', 35: 'A', 38: 'P' }),
+			srcLine({ 19: 'ROW', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' }),
+			srcLine({ 19: 'COL', 30: '    5', 35: 'S', 36: ' 3', 38: 'P' })
+		));
+		assert.deepStrictEqual(programFieldsOfRecord(elements, 'LOGO'), ['ROW', 'COL']);
+		const record = elements.find(el => el.kind === 'record') as any;
+		assert.deepStrictEqual(resourcesOf(record).notDrawn, ['AFPRSC']);
+		const [image] = resourcesOf(record, { ROW: 0.15, COL: 6.5 }).resources;
+		assert.deepStrictEqual([image.name, image.top, image.left, image.rotation], ['&IMG', 0.15, 6.5, 0]);
+	});
+
+	test('in centimeters with UOM *CM', () => {
+		const [segment] = resourcesOf(recordOf('PAGSEG(LOGO 2.54 5.08)'), undefined, '*CM').resources;
+		assert.deepStrictEqual([segment.top, segment.left], [1, 2]);
+	});
+});

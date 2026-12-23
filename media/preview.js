@@ -325,8 +325,9 @@ page.addEventListener('mousedown', e => {
 		e.preventDefault();
 		return;
 	};
-	// A BOX or LINE: shows its keyword in the source (it isn't dragged)
-	const shape = e.target.closest('.pf-afp-shape');
+	// A BOX or LINE, or the box of an image, page segment or overlay: shows its keyword in the
+	// source (it isn't dragged)
+	const shape = e.target.closest('.pf-afp-shape, .pf-afp-resource');
 	if (shape) {
 		vscode.postMessage({ type: 'gotoLine', lineIndex: Number(shape.dataset.shapeLine) });
 		e.preventDefault();
