@@ -25,7 +25,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { collectAfpdsShapes, findPosition, findFont, AfpdsFont, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, collectAfpdsResources, AfpdsResource, findPosition, findFont, AfpdsFont, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup, getStoredProgramValues, saveProgramValues } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
@@ -1944,6 +1944,24 @@ export class RecordPreviewPanel {
 		return typeof parsed === 'string' ? parsed : undefined;
 	};
 
+	/**
+	 * What a record draws over the page, outside its fields: its BOX and LINE, and a box where each
+	 * image, page segment and overlay goes (AFPRSC, PAGSEG, OVERLAY). Measures from program fields
+	 * take the record's program values.
+	 * @param overlay - Drawn dimmed and inert, as the overlay record
+	 * @returns The HTML, and the keywords it couldn't draw
+	 */
+	private recordLayer(record: PrtfRecord, indicators: Set<number>, overlay: boolean): { html: string; notDrawn: string[] } {
+		const isActive = (attr: PrtfAttribute) => isItemDisplayed(attr.indicators, indicators);
+		const { values } = valuesOfRecord(this.elements, record.name);
+		const shapes = collectAfpdsShapes(record.attributes ?? [], isActive, this.uom, values);
+		const resources = collectAfpdsResources(record.attributes ?? [], isActive, this.uom, values);
+		return {
+			html: renderAfpdsShapesHtml(shapes.shapes, this.lpi, this.cpi, overlay) + renderAfpdsResourcesHtml(resources.resources, this.lpi, this.cpi, this.uom, overlay),
+			notDrawn: [...shapes.notDrawn, ...resources.notDrawn]
+		};
+	};
+
 	/** The page setup in use. */
 	private get pageSetup(): PageSetup {
 		return { devtype: this.devtype, rows: this.rows, cols: this.cols, overflow: this.overflowLine, lpi: this.lpi, cpi: this.cpi, uom: this.uom };
@@ -2020,23 +2038,21 @@ export class RecordPreviewPanel {
 		// A measure from a program field (&FIELD) is drawn with the value given for it, else an
 		// example: the toolbar says which are examples, to give them values
 		const recordValues = previewedRecord ? valuesOfRecord(this.elements, previewedRecord.name) : { values: {}, examples: [] };
-		const afpdsShapes = !composing && previewedRecord
-			? collectAfpdsShapes(previewedRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, liveIndicators), this.uom, recordValues.values)
-			: { shapes: [], notDrawn: [] };
+		const afpdsLayer = !composing && previewedRecord
+			? this.recordLayer(previewedRecord, liveIndicators, false)
+			: { html: '', notDrawn: [] };
 		const unsupportedAfpdsKeywords = (!composing ? findUnsupportedAfpdsKeywordsInRecord(this.elements, this.recordName) : [])
-			.filter(keyword => (keyword !== 'BOX' && keyword !== 'LINE') || afpdsShapes.notDrawn.includes(keyword));
+			.filter(keyword => !LAYER_KEYWORDS.includes(keyword) || afpdsLayer.notDrawn.includes(keyword));
 		const overlayRecord = !composing && this.overlayRecordName ? records.find(r => r.name === this.overlayRecordName) : undefined;
-		const overlayShapes = overlayRecord
-			? collectAfpdsShapes(overlayRecord.attributes ?? [], attr => isItemDisplayed(attr.indicators, new Set()), this.uom, valuesOfRecord(this.elements, overlayRecord.name).values).shapes
-			: [];
-		const afpdsShapesHtml = renderAfpdsShapesHtml(overlayShapes, this.lpi, this.cpi, true)
-			+ renderAfpdsShapesHtml(afpdsShapes.shapes, this.lpi, this.cpi);
-		// Composing: each record's BOX and LINE on the page(s) it prints on
+		const overlayLayerHtml = overlayRecord ? this.recordLayer(overlayRecord, new Set(), true).html : '';
+		const afpdsShapesHtml = overlayLayerHtml + afpdsLayer.html;
+		// Composing: each record's BOX, LINE, images, page segments and overlays on the page(s) it
+		// prints on
 		const composedShapesHtml = new Map<number, string>();
 		if (composing) {
 			for (const { record, page } of composedRecordPages(this.elements, this.sequence, this.overflowLine, liveIndicators)) {
-				const { shapes } = collectAfpdsShapes(record.attributes ?? [], attr => isItemDisplayed(attr.indicators, liveIndicators), this.uom, valuesOfRecord(this.elements, record.name).values);
-				if (shapes.length > 0) {composedShapesHtml.set(page, (composedShapesHtml.get(page) ?? '') + renderAfpdsShapesHtml(shapes, this.lpi, this.cpi));};
+				const { html } = this.recordLayer(record, liveIndicators, false);
+				if (html) {composedShapesHtml.set(page, (composedShapesHtml.get(page) ?? '') + html);};
 			};
 		};
 		// A field placed with a POSITION that isn't a measure can't be drawn: POSITION stays in
@@ -2337,6 +2353,35 @@ function renderAfpdsShapesHtml(shapes: AfpdsShape[], lpi: number, cpi: number, o
 		(overlay ? '' : ` data-shape-line="${shape.lineIndex}" title="${escapeHtml(shape.text)}"`) +
 		` style="${rectStyle(rect)}${shape.color ? `;background:${shape.color}` : ''}"></div>`
 	).join('')).join('');
+};
+
+/** The record keywords drawn over the page (see recordLayer). */
+const LAYER_KEYWORDS: string[] = ['BOX', 'LINE', 'AFPRSC', 'PAGSEG', 'OVERLAY'];
+
+/**
+ * A box where each image, page segment or overlay goes: at its place and size (in the grid's own
+ * units, like the shapes), with what it is. One whose size isn't in the source is drawn at a
+ * standard size, dotted, and says so.
+ */
+function renderAfpdsResourcesHtml(resources: AfpdsResource[], lpi: number, cpi: number, uom: string, overlay = false): string {
+	const along = (inches: number, perInch: number, unit: string) => `calc(${+(inches * perInch).toFixed(4)} * var(${unit}))`;
+	const unit = uom === '*CM' ? 'cm' : 'in';
+	const inUnit = (inches: number) => +(uom === '*CM' ? inches * 2.54 : inches).toFixed(2);
+	return resources.map(resource => {
+		const icon = resource.keyword === 'OVERLAY' ? '🗂' : resource.keyword === 'PAGSEG' ? '🧩' : resource.type?.startsWith('*PDF') ? '📄' : '🖼';
+		const what = resource.keyword === 'AFPRSC' ? `${resource.type ?? ''}`.trim() : resource.keyword;
+		const size = resource.sizeKnown ? `${inUnit(resource.width)} × ${inUnit(resource.height)} ${unit}` : 'size unknown';
+		const rotation = resource.rotation ? ` · ${resource.rotation}°` : '';
+		const style = `top:${along(resource.top, lpi, '--pf-row')};left:${along(resource.left, cpi, '--pf-col')};` +
+			`height:${along(resource.height, lpi, '--pf-row')};width:${along(resource.width, cpi, '--pf-col')}`;
+		const title = [resource.text, resource.path ? `Path: ${resource.path}` : '', resource.sizeKnown ? '' : 'Its size is in the object or the file, not in the source: drawn at a standard size']
+			.filter(Boolean).join('\n');
+		return `<div class="pf-afp-resource${resource.sizeKnown ? '' : ' pf-size-unknown'}${overlay ? ' pf-overlay' : ''}"` +
+			(overlay ? '' : ` data-shape-line="${resource.lineIndex}"`) + ` title="${escapeHtml(title)}" style="${style}">` +
+			`<span class="pf-afp-resource-label"><span>${icon} ${escapeHtml(what)}</span>` +
+			`<span class="pf-afp-resource-name">${escapeHtml(resource.name)}</span>` +
+			`<span>${escapeHtml(size + rotation)}</span></span></div>`;
+	}).join('');
 };
 
 /**

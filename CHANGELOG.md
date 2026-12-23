@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Images, page segments and overlays** in the preview: `AFPRSC`, `PAGSEG` and `OVERLAY` are shown as a box where they print, with what they are (object type, name, size and rotation). With `*SIZE` (width then height in `AFPRSC`, height then width in `PAGSEG`) the box has its size; without it, and for `OVERLAY`, it's drawn dotted at a standard size, since the size is in the object or the file. Their place and size can be program fields (`&FIELD`), drawn with the record's program values; also with an overlay and in a composed sequence. Hovering one shows its keyword (and `*PATH`); clicking it goes to it in the source.
+
 ## [1.1.2] - 2026-12-21
 
 ### Fixed

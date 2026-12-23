@@ -331,7 +331,44 @@ body {
 .pf-afp-shape:hover {
 	outline: 2px solid rgba(51, 122, 255, 0.5);
 }
+/* Where an image, page segment or overlay goes (AFPRSC, PAGSEG, OVERLAY): a box with what it is.
+   Dotted when its size isn't in the source and it's drawn at a standard size. */
+.pf-afp-resource {
+	position: absolute;
+	box-sizing: border-box;
+	border: 1px dashed #3a6ea5;
+	background: rgba(58, 110, 165, 0.08);
+	color: #2f5b88;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: auto;
+	cursor: pointer;
+}
+.pf-afp-resource.pf-size-unknown {
+	border-style: dotted;
+	background: repeating-linear-gradient(45deg, rgba(58, 110, 165, 0.06) 0 6px, rgba(58, 110, 165, 0.12) 6px 12px);
+}
+.pf-afp-resource:hover {
+	outline: 2px solid rgba(51, 122, 255, 0.5);
+}
+.pf-afp-resource-label {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.1em;
+	font-family: Helvetica, Arial, sans-serif;
+	font-size: 0.75em;
+	line-height: 1.2;
+	text-align: center;
+	white-space: nowrap;
+}
+.pf-afp-resource-name {
+	font-weight: bold;
+}
 /* The overlay record's shapes and fields: dimmed (see .pf-overlay) and inert */
+.pf-afp-resource.pf-overlay,
 .pf-afp-shape.pf-overlay,
 .pf-item.pf-afp-text.pf-overlay {
 	pointer-events: none;

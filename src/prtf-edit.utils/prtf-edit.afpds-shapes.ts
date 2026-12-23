@@ -31,8 +31,9 @@ function programFieldsIn(text: string): string[] {
 };
 
 /**
- * The program fields a record places something with: in its BOX and LINE, and in the POSITION of
- * its fields and constants. Each once, in source order.
+ * The program fields a record places something with: in its BOX and LINE, the place and size of
+ * its AFPRSC, PAGSEG and OVERLAY (not their names or paths), and in the POSITION of its fields and
+ * constants. Each once, in source order.
  */
 export function programFieldsOfRecord(elements: PrtfElement[], recordName: string): string[] {
 	const names = new Set<string>();
@@ -41,6 +42,10 @@ export function programFieldsOfRecord(elements: PrtfElement[], recordName: strin
 			for (const attr of el.attributes ?? []) {
 				for (const found of findShapeKeywords(attr.value)) {
 					programFieldsIn(found.args).forEach(name => names.add(name));
+				};
+				for (const found of findKeywordCalls(attr.value, RESOURCE_KEYWORDS)) {
+					resourceMeasures(found.keyword as ResourceKeyword, splitParameters(found.args))
+						.forEach(token => programFieldsIn(token).forEach(name => names.add(name)));
 				};
 			};
 		};
@@ -141,12 +146,15 @@ export function findShapeKeywords(value: string): { keyword: 'BOX' | 'LINE'; tex
 	return found;
 };
 
-/** Splits a keyword's parameters on blanks, keeping a parenthesized group (*COLOR ...) as one. */
+/** Splits a keyword's parameters on blanks, keeping a parenthesized group (*COLOR ...) as one
+ * (and as its own, even with no blank before it). */
 export function splitParameters(args: string): string[] {
 	const parts: string[] = [];
 	let depth = 0;
 	let current = '';
 	for (const ch of args) {
+		// A group right after another, with no blank between: "(*SIZE 1 2)(*ROTATION 90)"
+		if (ch === '(' && depth === 0 && current) {parts.push(current); current = '';};
 		if (ch === '(') {depth++;};
 		if (ch === ')') {depth--;};
 		if (/\s/.test(ch) && depth === 0) {
@@ -267,6 +275,142 @@ export function collectAfpdsShapes(attributes: PrtfAttribute[], isActive: (attr:
 		};
 	};
 	return { shapes, notDrawn: [...notDrawn] };
+};
+
+// ---- AFPRSC, PAGSEG and OVERLAY: what they place on the page, as a box where it goes ----
+
+const RESOURCE_KEYWORDS = ['AFPRSC', 'PAGSEG', 'OVERLAY'] as const;
+type ResourceKeyword = typeof RESOURCE_KEYWORDS[number];
+
+/**
+ * How big the box is drawn when the keyword doesn't say: a page segment, an overlay or an image
+ * at its own size, which is in the object or the file, not in the source (inches).
+ */
+export const RESOURCE_UNKNOWN_SIZE = { width: 1.5, height: 1.0 };
+
+/** An image, page segment or overlay the record places on the page. */
+export interface AfpdsResource {
+	keyword: ResourceKeyword;
+	/** The keyword as written, for the tooltip */
+	text: string;
+	lineIndex: number;
+	/** What it places: lib/name for PAGSEG and OVERLAY, the file name for AFPRSC, as written */
+	name: string;
+	/** AFPRSC's object type (*JFIF, *TIFF, *PDFSPO...) */
+	type?: string;
+	/** AFPRSC's (*PATH ...), when given */
+	path?: string;
+	/** Its top-left corner and size, in inches from the page's top-left corner */
+	top: number;
+	left: number;
+	width: number;
+	height: number;
+	/** False when the size isn't in the source: drawn at RESOURCE_UNKNOWN_SIZE */
+	sizeKnown: boolean;
+	/** 0, 90, 180 or 270 */
+	rotation: number;
+};
+
+/**
+ * Each call of one of `keywords` in a keyword line, with its text and parameters (nested
+ * parentheses kept: AFPRSC's (*SIZE ...) groups).
+ */
+function findKeywordCalls(value: string, keywords: readonly string[]): { keyword: string; text: string; args: string }[] {
+	const found: { keyword: string; text: string; args: string }[] = [];
+	const pattern = new RegExp(`(?:^|[\\s)])(${keywords.join('|')})\\(`, 'gi');
+	let match: RegExpExecArray | null;
+	while ((match = pattern.exec(value)) !== null) {
+		const keyword = match[1].toUpperCase();
+		const open = match.index + match[0].length - 1;
+		let depth = 0;
+		let close = -1;
+		for (let i = open; i < value.length; i++) {
+			if (value[i] === '(') {depth++;};
+			if (value[i] === ')') {depth--;};
+			if (depth === 0) {close = i; break;};
+		};
+		if (close === -1) {break;};
+		found.push({ keyword, text: value.substring(open - keyword.length, close + 1), args: value.substring(open + 1, close) });
+		pattern.lastIndex = close + 1;
+	};
+	return found;
+};
+
+/** The parenthesized group of `parameters` that starts with `name`, its values after it. */
+function groupValues(parameters: string[], name: string): string[] | undefined {
+	const group = parameters.find(p => p.startsWith('(') && p.replace(/^\(\s*/, '').toUpperCase().startsWith(name));
+	return group?.replace(/^\(|\)$/g, '').trim().split(/\s+/).slice(1);
+};
+
+/**
+ * The measures of a resource keyword, as written: its place down and across, then its size when
+ * given (IBM DDS: AFPRSC(name type down across (*SIZE width height) ...), PAGSEG(lib/name down
+ * across (*SIZE height width) ...), OVERLAY(lib/name down across ...), which has no size).
+ */
+function resourceMeasures(keyword: ResourceKeyword, parameters: string[]): string[] {
+	const place = keyword === 'AFPRSC' ? parameters.slice(2, 4) : parameters.slice(1, 3);
+	return [...place, ...(keyword !== 'OVERLAY' ? groupValues(parameters, '*SIZE') ?? [] : [])];
+};
+
+/**
+ * Reads one AFPRSC, PAGSEG or OVERLAY: undefined when it can't be placed — a measure from a
+ * program field with no value given for it, or not valid.
+ */
+export function parseResource(keyword: ResourceKeyword, text: string, args: string, lineIndex: number, toInches: (value: number) => number, values?: ProgramValues): AfpdsResource | undefined {
+	const parameters = splitParameters(args);
+	const measure = (token: string | undefined): number | undefined => {
+		const value = token !== undefined ? withProgramValues(token, values) : undefined;
+		if (value === undefined || !/^\d*\.?\d+$/.test(value)) {return undefined;};
+		return toInches(Number(value));
+	};
+	const placeAt = keyword === 'AFPRSC' ? 2 : 1;
+	const top = measure(parameters[placeAt]);
+	const left = measure(parameters[placeAt + 1]);
+	if (top === undefined || left === undefined) {return undefined;};
+
+	// *SIZE is width then height in AFPRSC, height then width in PAGSEG
+	const size = keyword !== 'OVERLAY' ? groupValues(parameters, '*SIZE')?.map(measure) : undefined;
+	const [width, height] = size?.length === 2 && size.every(n => n !== undefined && n > 0)
+		? (keyword === 'AFPRSC' ? [size[0]!, size[1]!] : [size[1]!, size[0]!])
+		: [undefined, undefined];
+	const rotationValue = Number(withProgramValues(groupValues(parameters, '*ROTATION')?.[0] ?? '0', values));
+	const rotation = [90, 180, 270].includes(rotationValue) ? rotationValue : 0;
+	const sizeKnown = width !== undefined && height !== undefined;
+	const [w, h] = sizeKnown ? [width!, height!] : [RESOURCE_UNKNOWN_SIZE.width, RESOURCE_UNKNOWN_SIZE.height];
+	// Turned a quarter, it takes the other way round on the page
+	const turned = rotation === 90 || rotation === 270;
+	const path = keyword === 'AFPRSC' ? groupValues(parameters, '*PATH')?.join(' ') : undefined;
+	return {
+		keyword, text, lineIndex,
+		name: parameters[0] ?? '',
+		type: keyword === 'AFPRSC' ? parameters[1]?.toUpperCase() : undefined,
+		path: path && path.toUpperCase() !== '*NONE' ? path : undefined,
+		top, left,
+		width: turned ? h : w,
+		height: turned ? w : h,
+		sizeKnown, rotation
+	};
+};
+
+/**
+ * The AFPRSC, PAGSEG and OVERLAY keywords of a record's attributes that the preview can place,
+ * and those it can't, by keyword name (see collectAfpdsShapes).
+ */
+export function collectAfpdsResources(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean, uom: string, values?: ProgramValues): { resources: AfpdsResource[]; notDrawn: string[] } {
+	const toInches = (value: number) => uom === '*CM' ? value / 2.54 : value;
+	const resources: AfpdsResource[] = [];
+	const notDrawn = new Set<string>();
+	for (const attr of attributes) {
+		for (const found of findKeywordCalls(attr.value, RESOURCE_KEYWORDS)) {
+			const resource = parseResource(found.keyword as ResourceKeyword, found.text, found.args, attr.lineIndex, toInches, values);
+			if (!resource) {
+				notDrawn.add(found.keyword);
+				continue;
+			};
+			if (isActive(attr)) {resources.push(resource);};
+		};
+	};
+	return { resources, notDrawn: [...notDrawn] };
 };
 
 /** Where POSITION puts a field: its two measures as written, in the file's unit (UOM). */
