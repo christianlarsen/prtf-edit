@@ -25,7 +25,7 @@ import { getKeywordVisibility } from '../prtf-edit.utils/prtf-edit.keyword-visib
 import { getSpacingMarkerAlwaysVisible } from '../prtf-edit.utils/prtf-edit.spacing-marker';
 import { hasCodedLength } from '../prtf-edit.utils/prtf-edit.referenced-definition';
 import { getPendingReferencedFields, getIBMiConnection, readPrinterFileAttributes } from '../prtf-edit.ibmi/prtf-edit.ibmi-integration';
-import { collectAfpdsShapes, collectAfpdsResources, AfpdsResource, findPosition, findFont, AfpdsFont, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, collectAfpdsResources, AfpdsResource, findBarcode, AfpdsBarcode, findPosition, findFont, AfpdsFont, AfpdsPosition, AfpdsShape, ShapeRect, ShapeWidth, ProgramValues, programFieldsOfRecord, recordProgramValues } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { PageSetup, DEVICE_TYPES, LPI_VALUES, CPI_VALUES, UOM_VALUES, DEFAULT_DEVTYPE, DEFAULT_LPI, DEFAULT_CPI, DEFAULT_UOM, MAX_PAGE_SIZE, defaultPageSetup, pageSetupFromPrinterFile, normalizePageSetup, pageSetupSourceKey, getStoredPageSetup, savePageSetup, forgetPageSetup, getStoredProgramValues, saveProgramValues } from '../prtf-edit.utils/prtf-edit.page-setup';
 
 /** Default page size (66 lines is the traditional 11" @ 6 LPI page; 132 columns is 10 CPI on
@@ -117,6 +117,8 @@ interface PageItem {
 	 * always (see renderPositionedItemsHtml); in the grid, on a page that prints with fonts (see
 	 * renderLineHtml). */
 	afpFont?: AfpdsFont;
+	/** The bar code it prints as (BARCODE): drawn in its place instead of its text */
+	barcode?: AfpdsBarcode;
 	/** True for an item from the overlaid (background) record, not the one being previewed —
 	 * dimmed and non-interactive, a read-only reference layer to check against while editing the
 	 * active record. */
@@ -502,6 +504,7 @@ function buildFieldPageItem(field: PrtfField, rowOverride: number | undefined, f
 		row, col: field.column, text: fieldPlaceholderText(field, activeAttributes), title, lineIndex: field.lineIndex,
 		kind: 'field', name: field.name, length: field.length, decimals: field.decimals,
 		reference: field.reference,
+		barcode: findBarcode(activeAttributes, () => true, field.length ?? fieldPlaceholderText(field, activeAttributes).length, programValueState.uom),
 		underline: hasUnderline(activeAttributes), flowPositioned,
 		bold: hasHighlight(activeAttributes, recordAttributes), color: getColor(activeAttributes),
 		spacing, flags: itemFlags(field.indicators, field.attributes, spacing),
@@ -524,6 +527,7 @@ function buildConstantPageItem(constant: PrtfConstant, rowOverride: number | und
 	return {
 		row, col: constant.column, text: constantPlaceholderText(constant, activeAttributes), title, lineIndex: constant.lineIndex,
 		kind: 'constant', name: isLiteral ? undefined : systemKeywordName(constant.name),
+		barcode: findBarcode(activeAttributes, () => true, constantPlaceholderText(constant, activeAttributes).length, programValueState.uom),
 		underline: hasUnderline(activeAttributes), flowPositioned,
 		bold: hasHighlight(activeAttributes, recordAttributes), color: getColor(activeAttributes),
 		spacing, flags: itemFlags(undefined, constant.attributes, spacing),
@@ -576,6 +580,10 @@ function buildSelectionLabel(item: PageItem | undefined): string {
  * valuesOfRecord). Set by the preview when it loads a source's page setup, or they change.
  */
 const programValueState: { saved: ProgramValues; uom: string } = { saved: {}, uom: DEFAULT_UOM };
+
+/** The page's lines and characters an inch, which a bar code's size in inches is drawn with (see
+ * barcodeHtml). Set with the page setup, like programValueState's unit. */
+const pageScaleState = { lpi: DEFAULT_LPI, cpi: DEFAULT_CPI };
 
 /** The values a record's program fields are drawn with: saved ones, else examples. */
 function valuesOfRecord(elements: PrtfElement[], recordName: string): { values: ProgramValues; examples: string[] } {
@@ -1015,12 +1023,16 @@ function renderLineHtml(charLine: string, ownerLine: (number | undefined)[], sta
  * @param place - For an item drawn over the grid (POSITION): its inline position style
  */
 function itemSpanHtml(item: PageItem, contentHtml: string, stack?: PageItem[], place?: string): string {
+	// A bar code: its text stays (unseen), so it's still selected, moved and edited where it is
+	if (item.barcode) {contentHtml = `<span class="pf-barcode-text">${contentHtml}</span>${barcodeHtml(item.barcode, item.text)}`;};
 	const stackNames = stack ? stack.map(it => it.name ?? it.text).join(', ') : '';
 	const baseTitle = item.title ?? '';
 	const stackedTitle = stack
 		? `${baseTitle ? baseTitle + ' — ' : ''}${stack.length} items share this position (${stackNames}) — click again to cycle through them`
 		: baseTitle;
-	const titleAttr = stackedTitle ? ` title="${escapeHtml(stackedTitle)}"` : '';
+	const barcodeTitle = item.barcode ? barcodeDescription(item.barcode) : '';
+	const fullTitle = [stackedTitle, barcodeTitle].filter(Boolean).join('\n');
+	const titleAttr = fullTitle ? ` title="${escapeHtml(fullTitle)}"` : '';
 	const flowAttr = item.flowPositioned ? ' data-flow="1"' : '';
 	const lineAttr = item.overlay ? '' : ` data-line="${item.lineIndex}"`;
 	// Placed with POSITION: it isn't dragged (that would rewrite a Line/Position it doesn't have)
@@ -1052,6 +1064,47 @@ function itemSpanHtml(item: PageItem, contentHtml: string, stack?: PageItem[], p
 		stack ? 'pf-stacked' : ''
 	].filter(Boolean).join(' ');
 	return `<span class="${cssClass}"${lineAttr}${fixedAttr}${flowAttr}${stackAttr}${kindAttr}${spacingAttr}${attrsAttr}${flagsAttr}${titleAttr}${styleAttr}>${contentHtml}</span>`;
+};
+
+/** A bar code's size, kind and warning, for its tooltip. */
+function barcodeDescription(barcode: AfpdsBarcode): string {
+	const { width, height } = barcodeInches(barcode);
+	const inUnit = (inches: number) => +(programValueState.uom === '*CM' ? inches * 2.54 : inches).toFixed(2);
+	const unit = programValueState.uom === '*CM' ? 'cm' : 'in';
+	return [
+		`Bar code ${barcode.id}${barcode.vertical ? ' (*VRT)' : ''}: ${inUnit(width)} × ${inUnit(height)} ${unit}${barcode.sizeKnown ? '' : ' (approximate)'}`,
+		barcode.warning ? `⚠ ${barcode.warning}` : ''
+	].filter(Boolean).join('\n');
+};
+
+/** A bar code's width and height in inches, as it prints horizontally. */
+function barcodeInches(barcode: AfpdsBarcode): { width: number; height: number } {
+	const height = 'lines' in barcode.height ? barcode.height.lines / pageScaleState.lpi : barcode.height.inches;
+	return { width: barcode.width, height };
+};
+
+/**
+ * A bar code, drawn where its field starts (its upper left corner, as it prints): bars, or the
+ * look of its 2D symbol — not its real pattern, which depends on the data. Its human-readable text
+ * under or over the bars. With *VRT it's turned: it runs down the page, to the left of its place.
+ * One whose size is a guess is drawn faded.
+ */
+function barcodeHtml(barcode: AfpdsBarcode, text: string): string {
+	const { lpi, cpi } = pageScaleState;
+	const { width, height } = barcodeInches(barcode);
+	const across = (inches: number) => `calc(${+(inches * cpi).toFixed(4)} * var(--pf-col))`;
+	const down = (inches: number) => `calc(${+(inches * lpi).toFixed(4)} * var(--pf-row))`;
+	const style = barcode.vertical
+		? `width:${across(height)};height:${down(width)};left:calc(-1 * ${across(height)})`
+		: `width:${across(width)};height:${down(height)}`;
+	const classes = ['pf-barcode', `pf-bc-${barcode.shape}`, barcode.vertical ? 'pf-bc-vertical' : '', barcode.sizeKnown ? '' : 'pf-size-unknown']
+		.filter(Boolean).join(' ');
+	const finder = '<span class="pf-qr-finder"><span><span></span></span></span>';
+	const inner = barcode.shape === 'qr' ? finder.repeat(3) : barcode.shape === 'maxicode' ? '<span class="pf-maxi-eye"></span>' : '';
+	const hri = barcode.shape === 'linear' && barcode.hri !== 'none'
+		? `<span class="pf-bc-hri pf-bc-hri-${barcode.hri}">${escapeHtml(text.trim())}</span>` : '';
+	const warning = barcode.warning ? '<span class="pf-bc-warning">⚠</span>' : '';
+	return `<span class="${classes}" style="${style}">${inner}${hri}${warning}</span>`;
 };
 
 export class RecordPreviewPanel {
@@ -1976,6 +2029,8 @@ export class RecordPreviewPanel {
 		this.cpi = setup.cpi;
 		this.uom = setup.uom;
 		programValueState.uom = setup.uom;
+		pageScaleState.lpi = setup.lpi;
+		pageScaleState.cpi = setup.cpi;
 	};
 
 	/** The page setup of a source with none saved: its PAGESIZE, or the size that fits everything
@@ -2356,7 +2411,7 @@ function renderAfpdsShapesHtml(shapes: AfpdsShape[], lpi: number, cpi: number, o
 };
 
 /** The record keywords drawn over the page (see recordLayer). */
-const LAYER_KEYWORDS: string[] = ['BOX', 'LINE', 'AFPRSC', 'PAGSEG', 'OVERLAY'];
+const LAYER_KEYWORDS: string[] = ['BOX', 'LINE', 'AFPRSC', 'PAGSEG', 'OVERLAY', 'BARCODE'];
 
 /**
  * A box where each image, page segment or overlay goes: at its place and size (in the grid's own

@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { parseDocument } from '../prtf-edit.parser/prtf-edit.parser';
-import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, findFont, programFieldsOfRecord, recordProgramValues, collectAfpdsResources, RESOURCE_UNKNOWN_SIZE } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
+import { collectAfpdsShapes, findShapeKeywords, parseShape, findPosition, findFont, programFieldsOfRecord, recordProgramValues, collectAfpdsResources, RESOURCE_UNKNOWN_SIZE, parseBarcode, BARCODE_DEFAULTS } from '../prtf-edit.utils/prtf-edit.afpds-shapes';
 import { collectPageItems } from '../prtf-edit.webview/prtf-edit.record-preview-panel';
 import { srcLine, source, recordNamed, useDefaultSettings } from './prtf-edit.test-helpers';
 
@@ -285,5 +285,77 @@ suite('AFPDS: images, page segments and overlays', () => {
 	test('in centimeters with UOM *CM', () => {
 		const [segment] = resourcesOf(recordOf('PAGSEG(LOGO 2.54 5.08)'), undefined, '*CM').resources;
 		assert.deepStrictEqual([segment.top, segment.left], [1, 2]);
+	});
+});
+
+suite('AFPDS: bar codes', () => {
+	let restore: () => void;
+	suiteSetup(() => { restore = useDefaultSettings(); });
+	suiteTeardown(() => restore());
+	const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 0.001, `${actual} is not ${expected}`);
+
+	test('a linear code: height in lines, width from its modules, its text below', () => {
+		const code = parseBarcode('CODE128 2', 10, inches)!;
+		assert.strictEqual(code.shape, 'linear');
+		assert.deepStrictEqual(code.height, { lines: 2 });
+		close(code.width, (11 * 12 + 13) * BARCODE_DEFAULTS.module);
+		assert.strictEqual(code.hri, 'below');
+		assert.strictEqual(code.sizeKnown, false);
+	});
+
+	test('*SWIDTH is its width; with a height its size is known', () => {
+		const code = parseBarcode('CODE128 2 (*SWIDTH 3.0)', 10, inches)!;
+		assert.strictEqual(code.width, 3);
+		assert.strictEqual(code.sizeKnown, true);
+	});
+
+	test('EAN13 has a fixed width; *HRITOP, *VRT and a numeric ID', () => {
+		const ean = parseBarcode('EAN13 3', 12, inches)!;
+		close(ean.width, 95 * BARCODE_DEFAULTS.module);
+		assert.strictEqual(ean.sizeKnown, true);
+		const turned = parseBarcode("17 X'01' 2 *HRITOP *VRT", 10, inches)!;
+		assert.strictEqual(turned.id, 'CODE128');
+		assert.strictEqual(turned.hri, 'top');
+		assert.strictEqual(turned.vertical, true);
+	});
+
+	test('no height: the default; (n *UOM) in the file\'s unit', () => {
+		assert.deepStrictEqual(parseBarcode('CODE128', 10, inches)!.height, { inches: BARCODE_DEFAULTS.height });
+		const cm = parseBarcode('CODE128 (2.54 *UOM)', 10, (value) => value / 2.54)!;
+		close((cm.height as { inches: number }).inches, 1);
+	});
+
+	test('QR Code: *SWIDTH, its version, and the X\'02\' modifier', () => {
+		const sized = parseBarcode("QRCODE 1 X'02' (*SWIDTH 1.5) (*QRCODE 4 1 *TRIM)", 25, inches)!;
+		assert.strictEqual(sized.shape, 'qr');
+		assert.strictEqual(sized.width, 1.5);
+		assert.deepStrictEqual(sized.height, { inches: 1.5 });
+		assert.strictEqual(sized.warning, undefined);
+		// Version 0: the smallest that holds 50 bytes at level M is 4 (33 modules)
+		const auto = parseBarcode('QRCODE 1 (*QRCODE 0 1 *TRIM)', 50, inches)!;
+		close(auto.width, 33 * BARCODE_DEFAULTS.module2d);
+		assert.ok(auto.warning?.includes("X'02'"));
+	});
+
+	test('Data Matrix: its size in modules, or the smallest that holds the data', () => {
+		close(parseBarcode('DATAMATRIX 1 (*DATAMATRIX 24 24)', 20, inches)!.width, 24 * BARCODE_DEFAULTS.module2d);
+		close(parseBarcode('DATAMATRIX 1 (*DATAMATRIX *DFT *DFT)', 20, inches)!.width, 20 * BARCODE_DEFAULTS.module2d);
+	});
+
+	test('PDF417: its columns across, its rows times the height down', () => {
+		const code = parseBarcode('PDF417 1 (*PDF417 5 *MIN 2)', 40, inches)!;
+		close(code.width, (17 * 5 + 69) * BARCODE_DEFAULTS.pdf417Module);
+		assert.deepStrictEqual(code.height, { lines: 7 });
+	});
+
+	test('a field with BARCODE carries it in the preview', () => {
+		const elements = parseDocument(source(
+			srcLine({ 17: 'R BARS' }),
+			srcLine({ 19: 'QR', 33: '25A', 38: 'O', 41: '5', 44: '5', 45: "BARCODE(QRCODE 1 X'02' +" }),
+			srcLine({ 45: '(*SWIDTH 1.5))' })
+		));
+		const [item] = collectPageItems(elements, 'BARS');
+		assert.strictEqual(item.barcode?.id, 'QRCODE');
+		assert.strictEqual(item.barcode?.width, 1.5);
 	});
 });

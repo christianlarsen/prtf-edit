@@ -517,3 +517,188 @@ export function findFont(attributes: PrtfAttribute[], isActive: (attr: PrtfAttri
 	return undefined;
 };
 
+
+// BAR CODES
+
+/** How a bar code looks: bars, or one of the 2D symbols. */
+export type BarcodeShape = 'linear' | 'postal' | 'qr' | 'datamatrix' | 'pdf417' | 'maxicode';
+
+/**
+ * A field (or constant) printed as a bar code, BARCODE(bar-code-ID [height] ...), as the preview
+ * draws it: where the field is, its upper left corner, at this size (before *VRT turns it). What
+ * isn't in the source is taken from what the printer did with the defaults (see BARCODE_DEFAULTS),
+ * and marked approximate.
+ */
+export interface AfpdsBarcode {
+	/** The bar code ID, as a name (a numeric ID is named too): CODE128, QRCODE, ... */
+	id: string;
+	shape: BarcodeShape;
+	/** Width in inches, along the bars */
+	width: number;
+	/** Height: in print lines (BARCODE(id 2)), or in inches (BARCODE(id (2.0 *UOM)), or a default) */
+	height: { lines: number } | { inches: number };
+	/** False when its size had to be guessed */
+	sizeKnown: boolean;
+	/** The human-readable text: under the bars, over them, or none (2D symbols have none) */
+	hri: 'below' | 'top' | 'none';
+	/** *VRT: turned 90°, it runs down the page from its place, the bars to the left of it */
+	vertical: boolean;
+	/** Something in the source that may keep it from printing */
+	warning?: string;
+};
+
+/**
+ * What a printer does when the source leaves it out, as measured from a spooled file
+ * (DEVTYPE *AFPDS, printed to PDF): the narrow bar of a linear code, a 2D module, PDF417's
+ * module, and the height of a linear code with none given.
+ */
+export const BARCODE_DEFAULTS = { module: 0.0135, module2d: 0.0215, pdf417Module: 0.01, height: 1.25, ratio: 2.25 };
+
+/** The bar code IDs by their numeric ID (IBM DDS, BARCODE keyword, table 1). */
+const BARCODE_NUMERIC_IDS: Record<number, string> = {
+	1: 'CODE3OF9', 2: 'MSI', 3: 'UPCA', 5: 'UPCE', 6: 'UPC2', 7: 'UPC5', 8: 'EAN8', 9: 'EAN13',
+	10: 'INDUST2OF5', 11: 'MATRIX2OF5', 12: 'INTERL2OF5', 13: 'CODEABAR', 17: 'CODE128', 22: 'EAN2',
+	23: 'EAN5', 24: 'POSTNET', 26: 'RM4SCC', 27: 'JPBC', 28: 'DATAMATRIX', 29: 'MAXICODE', 30: 'PDF417',
+	31: 'AP4SCC', 32: 'QRCODE', 33: 'CODE93', 34: 'INTELMAIL', 35: 'REDTAG', 36: 'DATABAR'
+};
+
+/** Linear codes of a fixed number of modules, whatever the data: so their width is known. */
+const FIXED_MODULES: Record<string, number> = { EAN13: 95, UPCA: 95, EAN8: 67, UPCE: 51, EAN2: 20, UPC2: 20, EAN5: 47, UPC5: 47, DATABAR: 96 };
+
+/** Postal codes: bars of their own height and pitch, the bars per character. */
+const POSTAL: Record<string, { barsPerChar: number; extra: number; height: number }> = {
+	POSTNET: { barsPerChar: 5, extra: 2, height: 0.125 }, RM4SCC: { barsPerChar: 4, extra: 2, height: 0.2 },
+	DUTCHKIX: { barsPerChar: 4, extra: 0, height: 0.2 }, AP4SCC: { barsPerChar: 3, extra: 4, height: 0.2 },
+	JPBC: { barsPerChar: 3, extra: 4, height: 0.15 }, INTELMAIL: { barsPerChar: 0, extra: 65, height: 0.15 }
+};
+const POSTAL_PITCH = 0.045;
+
+/** QR Code: the bytes each version holds, at error correction L, M, Q and H (versions 1 to 40). */
+const QR_BYTES: number[][] = [
+	[17, 14, 11, 7], [32, 26, 20, 14], [53, 42, 32, 24], [78, 62, 46, 34], [106, 84, 60, 44], [134, 106, 74, 58],
+	[154, 122, 86, 64], [192, 152, 108, 84], [230, 180, 130, 98], [271, 213, 151, 119], [321, 251, 177, 137],
+	[367, 287, 203, 155], [425, 331, 241, 177], [458, 362, 258, 194], [520, 412, 292, 220], [586, 450, 322, 250],
+	[644, 504, 364, 280], [718, 560, 394, 310], [792, 624, 442, 338], [858, 666, 482, 382], [929, 711, 509, 403],
+	[1003, 779, 565, 439], [1091, 857, 611, 461], [1171, 911, 661, 511], [1273, 997, 715, 535], [1367, 1059, 751, 593],
+	[1465, 1125, 805, 625], [1528, 1190, 868, 658], [1628, 1264, 908, 698], [1732, 1370, 982, 742], [1840, 1452, 1030, 790],
+	[1952, 1538, 1112, 842], [2068, 1628, 1168, 898], [2188, 1722, 1228, 958], [2303, 1809, 1283, 983], [2431, 1911, 1351, 1051],
+	[2563, 1989, 1423, 1093], [2699, 2099, 1499, 1139], [2809, 2213, 1579, 1219], [2953, 2331, 1663, 1273]
+];
+
+/** Data Matrix: the square sizes, and the characters each holds (about one a codeword). */
+const DATAMATRIX_SIZES: [number, number][] = [
+	[10, 3], [12, 5], [14, 8], [16, 12], [18, 18], [20, 22], [22, 30], [24, 36], [26, 44], [32, 62], [36, 86], [40, 114],
+	[44, 144], [48, 174], [52, 204], [64, 280], [72, 368], [80, 456], [88, 576], [96, 696], [104, 816], [120, 1050], [132, 1304], [144, 1558]
+];
+
+/** The modules across a linear code that depends on its data, `length` characters long. */
+function linearModules(id: string, length: number, ratio: number): number {
+	switch (id) {
+		case 'CODE128': return 11 * (length + 2) + 13;
+		case 'CODE3OF9': return (length + 2) * (7 + 3 * ratio) - 1;
+		case 'CODEABAR': return (length + 2) * (7 + 2 * ratio) - 1;
+		case 'CODE93': return 9 * (length + 4) + 1;
+		case 'INTERL2OF5': return length * (3 + 2 * ratio) + 6 + ratio;
+		default: return length * 14 + 20; // MSI, INDUST2OF5, MATRIX2OF5, REDTAG: roughly
+	};
+};
+
+/** A number parameter, or undefined when it isn't one. */
+const numberOf = (token: string | undefined): number | undefined => token !== undefined && /^\d*\.?\d+$/.test(token) ? Number(token) : undefined;
+
+/**
+ * A bar code, from BARCODE's parameters (IBM DDS: BARCODE(bar-code-ID [height] [*HRZ | *VRT]
+ * [*HRI | *HRITOP | *NOHRI] [*AST | *NOAST] [modifier] [(*WIDTH w)] [(*SWIDTH s)] [(*RATIO r)]
+ * [(*PDF417 ...)] [(*DATAMATRIX ...)] [(*MAXICODE ...)] [(*QRCODE ...)])).
+ * @param length - How many characters it prints: the field's length (the printer encodes all of it,
+ *   trailing blanks too, unless *TRIM) or the constant's
+ * @param toInches - A measure in the file's unit (UOM) in inches
+ */
+export function parseBarcode(args: string, length: number, toInches: (value: number) => number): AfpdsBarcode | undefined {
+	const parameters = splitParameters(args);
+	const first = parameters[0]?.toUpperCase();
+	if (!first) {return undefined;};
+	const id = numberOf(first) !== undefined ? BARCODE_NUMERIC_IDS[Number(first)] ?? first : first;
+	const flags = parameters.map(p => p.toUpperCase());
+	const group = (name: string) => groupValues(flags, name);
+
+	// The height: print lines, or (n *UOM); none, the printer's own
+	const heightGroup = flags[1]?.startsWith('(') ? flags[1].replace(/^\(|\)$/g, '').trim().split(/\s+/) : undefined;
+	const lines = numberOf(flags[1]);
+	const uomHeight = heightGroup && heightGroup[1] === '*UOM' ? numberOf(heightGroup[0]) : undefined;
+	const givenHeight: AfpdsBarcode['height'] | undefined = lines !== undefined ? { lines }
+		: uomHeight !== undefined ? { inches: toInches(uomHeight) } : undefined;
+
+	const module = numberOf(group('*WIDTH')?.[0]);
+	const symbolWidth = numberOf(group('*SWIDTH')?.[0]);
+	const ratio = numberOf(group('*RATIO')?.[0]) ?? BARCODE_DEFAULTS.ratio;
+	const vertical = flags.includes('*VRT');
+	const hri = flags.includes('*NOHRI') ? 'none' : flags.includes('*HRITOP') ? 'top' : 'below';
+	const withSymbolWidth = (width: number) => symbolWidth ? symbolWidth : width;
+
+	if (id === 'QRCODE') {
+		const [versionToken, levelToken] = group('*QRCODE') ?? [];
+		const level = Math.min(3, Math.max(0, numberOf(levelToken) ?? 1));
+		let version = numberOf(versionToken) ?? 0;
+		if (version < 1 || version > 40) {
+			// 0: the smallest that holds the data
+			const fits = QR_BYTES.findIndex(bytes => bytes[level] >= length);
+			version = fits === -1 ? 40 : fits + 1;
+		};
+		const side = withSymbolWidth((17 + 4 * version) * (module ?? BARCODE_DEFAULTS.module2d));
+		const modifier = flags.find(f => /^X'[0-9A-F]{2}'$/.test(f));
+		const warning = modifier === "X'02'" ? undefined : "QRCODE without the modifier X'02': it may not print";
+		return { id, shape: 'qr', width: side, height: { inches: side }, sizeKnown: symbolWidth !== undefined, hri: 'none', vertical, warning };
+	};
+	if (id === 'DATAMATRIX') {
+		const [columnsToken, rowsToken] = group('*DATAMATRIX') ?? [];
+		let columns = numberOf(columnsToken);
+		let rows = numberOf(rowsToken);
+		const given = columns !== undefined && rows !== undefined;
+		if (!given) {
+			const fits = DATAMATRIX_SIZES.find(([, holds]) => holds >= length) ?? DATAMATRIX_SIZES[DATAMATRIX_SIZES.length - 1];
+			columns = rows = fits[0];
+		};
+		const size = module ?? BARCODE_DEFAULTS.module2d;
+		const width = withSymbolWidth(columns! * size);
+		return { id, shape: 'datamatrix', width, height: { inches: width * rows! / columns! }, sizeKnown: given || symbolWidth !== undefined, hri: 'none', vertical };
+	};
+	if (id === 'PDF417') {
+		const [columnsToken, rowsToken, securityToken] = group('*PDF417') ?? [];
+		const columns = numberOf(columnsToken) ?? 5;
+		const security = numberOf(securityToken) ?? 2;
+		// *MIN or none: as few rows as hold the data (about 1.8 characters a codeword) and its
+		// error correction
+		const rows = numberOf(rowsToken) ?? Math.min(90, Math.max(3, Math.ceil((Math.ceil(length / 1.8) + 2 ** (security + 1) + 1) / columns)));
+		const size = module ?? BARCODE_DEFAULTS.pdf417Module;
+		const rowHeight = givenHeight ? givenHeight : { inches: 3 * size };
+		const height = 'lines' in rowHeight ? { lines: rowHeight.lines * rows } : { inches: rowHeight.inches * rows };
+		return { id, shape: 'pdf417', width: withSymbolWidth((17 * columns + 69) * size), height, sizeKnown: false, hri: 'none', vertical };
+	};
+	if (id === 'MAXICODE') {
+		return { id, shape: 'maxicode', width: 1.11, height: { inches: 1.054 }, sizeKnown: true, hri: 'none', vertical };
+	};
+	const postal = POSTAL[id === 'POSTNET' ? 'POSTNET' : id];
+	if (postal) {
+		const bars = postal.barsPerChar * length + postal.extra;
+		return { id, shape: 'postal', width: bars * POSTAL_PITCH, height: { inches: postal.height }, sizeKnown: false, hri: 'none', vertical };
+	};
+	const modules = FIXED_MODULES[id] ?? linearModules(id, length, ratio);
+	const width = withSymbolWidth(modules * (module ?? BARCODE_DEFAULTS.module));
+	const sizeKnown = givenHeight !== undefined && (symbolWidth !== undefined || FIXED_MODULES[id] !== undefined);
+	return { id, shape: 'linear', width, height: givenHeight ?? { inches: BARCODE_DEFAULTS.height }, sizeKnown, hri, vertical };
+};
+
+/**
+ * The bar code an item prints as: its BARCODE keyword, when one is active.
+ * @param length - How many characters it prints (see parseBarcode)
+ */
+export function findBarcode(attributes: PrtfAttribute[], isActive: (attr: PrtfAttribute) => boolean, length: number, uom: string): AfpdsBarcode | undefined {
+	const toInches = (value: number) => uom === '*CM' ? value / 2.54 : value;
+	for (const attr of attributes) {
+		if (!isActive(attr)) {continue;};
+		const found = findKeywordCalls(attr.value, ['BARCODE'])[0];
+		if (found) {return parseBarcode(found.args, length, toInches);};
+	};
+	return undefined;
+};
