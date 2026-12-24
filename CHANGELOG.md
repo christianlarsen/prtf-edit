@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 - **Images, page segments and overlays** in the preview: `AFPRSC`, `PAGSEG` and `OVERLAY` are shown as a box where they print, with what they are (object type, name, size and rotation). With `*SIZE` (width then height in `AFPRSC`, height then width in `PAGSEG`) the box has its size; without it, and for `OVERLAY`, it's drawn dotted at a standard size, since the size is in the object or the file. Their place and size can be program fields (`&FIELD`), drawn with the record's program values; also with an overlay and in a composed sequence. Hovering one shows its keyword (and `*PATH`); clicking it goes to it in the source.
+- **Bar codes** in the preview: a field (or constant) with `BARCODE` is drawn as its bar code, where it prints: bars for the linear codes (`CODE128`, `CODE3OF9`, `EAN13`, ...), with their human-readable text under or over them (`*HRI`, `*HRITOP`, `*NOHRI`), and the look of the 2D symbols, `QRCODE`, `DATAMATRIX`, `PDF417` and `MAXICODE` (not their real pattern). Its size is the one in the source (height in lines or `*UOM`, `*SWIDTH`, the QR version, the Data Matrix size), or else what a printer does with the defaults, drawn faded as approximate. `*VRT` turns it, to the left of its place, as it prints. A `QRCODE` without the modifier `X'02'` is marked: it may not print.
 
 ## [1.1.2] - 2026-12-21
 

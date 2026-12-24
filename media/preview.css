@@ -589,3 +589,129 @@ body {
 	vertical-align: middle;
 	background: #999;
 }
+
+/* A field printed as a bar code (BARCODE): its text stays, unseen, so it's still selected and
+   moved where it is; the bar code is drawn from its upper left corner (see barcodeHtml) */
+.pf-barcode-text {
+	color: transparent;
+}
+.pf-barcode {
+	position: absolute;
+	top: 0;
+	left: 0;
+	box-sizing: border-box;
+	pointer-events: none;
+	--pf-bc-ink: #1d1d1d;
+	/* The grid's units (see .pf-afp-layer), which its size is given in */
+	--pf-row: calc(var(--pf-line, 1.35) * 1em);
+	--pf-col: 1ch;
+}
+.pf-barcode.pf-size-unknown {
+	opacity: 0.6;
+	outline: 1px dotted #3a6ea5;
+}
+.pf-bc-linear {
+	background: repeating-linear-gradient(90deg,
+		var(--pf-bc-ink) 0 2px, transparent 2px 3px, var(--pf-bc-ink) 3px 4px, transparent 4px 6px,
+		var(--pf-bc-ink) 6px 9px, transparent 9px 10px, var(--pf-bc-ink) 10px 11px, transparent 11px 13px,
+		var(--pf-bc-ink) 13px 14px, transparent 14px 16px, var(--pf-bc-ink) 16px 18px, transparent 18px 19px);
+}
+.pf-bc-linear.pf-bc-vertical {
+	background: repeating-linear-gradient(180deg,
+		var(--pf-bc-ink) 0 2px, transparent 2px 3px, var(--pf-bc-ink) 3px 4px, transparent 4px 6px,
+		var(--pf-bc-ink) 6px 9px, transparent 9px 10px, var(--pf-bc-ink) 10px 11px, transparent 11px 13px,
+		var(--pf-bc-ink) 13px 14px, transparent 14px 16px, var(--pf-bc-ink) 16px 18px, transparent 18px 19px);
+}
+/* Postal codes: bars of two heights */
+.pf-bc-postal {
+	background:
+		repeating-linear-gradient(90deg, #fff 0 5px, transparent 5px 10px) top / 100% 45% no-repeat,
+		repeating-linear-gradient(90deg, var(--pf-bc-ink) 0 2px, transparent 2px 5px);
+}
+/* The look of a 2D symbol: a pattern of modules */
+.pf-bc-qr, .pf-bc-datamatrix, .pf-bc-maxicode {
+	background:
+		repeating-conic-gradient(var(--pf-bc-ink) 0 25%, transparent 0 50%) 0 0 / 14.3% 14.3%,
+		repeating-conic-gradient(transparent 0 25%, var(--pf-bc-ink) 0 50%) 0 0 / 9.1% 9.1%;
+}
+.pf-bc-qr {
+	background-color: #fff;
+}
+/* QR Code: its three finder squares, in the corners */
+.pf-qr-finder {
+	position: absolute;
+	width: 24%;
+	height: 24%;
+	background: var(--pf-bc-ink);
+}
+.pf-qr-finder:nth-child(1) { top: 0; left: 0; }
+.pf-qr-finder:nth-child(2) { top: 0; right: 0; }
+.pf-qr-finder:nth-child(3) { bottom: 0; left: 0; }
+.pf-qr-finder > span {
+	position: absolute;
+	inset: 14%;
+	background: #fff;
+}
+.pf-qr-finder > span > span {
+	position: absolute;
+	inset: 20%;
+	background: var(--pf-bc-ink);
+}
+/* Data Matrix: a solid L on the left and the bottom, dashed on the top and the right */
+.pf-bc-datamatrix {
+	border-left: 2px solid var(--pf-bc-ink);
+	border-bottom: 2px solid var(--pf-bc-ink);
+	border-top: 2px dashed var(--pf-bc-ink);
+	border-right: 2px dashed var(--pf-bc-ink);
+}
+/* PDF417: rows of bars */
+.pf-bc-pdf417 {
+	background:
+		repeating-linear-gradient(180deg, transparent 0 3px, rgba(255, 255, 255, 0.55) 3px 4px),
+		repeating-linear-gradient(90deg, var(--pf-bc-ink) 0 2px, transparent 2px 3px, var(--pf-bc-ink) 3px 5px, transparent 5px 7px, var(--pf-bc-ink) 7px 8px, transparent 8px 9px);
+	border-left: 3px solid var(--pf-bc-ink);
+	border-right: 3px solid var(--pf-bc-ink);
+}
+/* MaxiCode: dots, round its bullseye */
+.pf-bc-maxicode {
+	background: radial-gradient(circle, var(--pf-bc-ink) 35%, transparent 40%) 0 0 / 8% 8%;
+}
+.pf-maxi-eye {
+	position: absolute;
+	top: 35%;
+	left: 35%;
+	width: 30%;
+	height: 30%;
+	border-radius: 50%;
+	background: repeating-radial-gradient(circle, var(--pf-bc-ink) 0 8%, #fff 8% 16%);
+}
+/* The human-readable text, under or over the bars */
+.pf-bc-hri {
+	position: absolute;
+	left: 0;
+	right: 0;
+	text-align: center;
+	font-family: Helvetica, Arial, sans-serif;
+	font-size: 0.6em;
+	line-height: 1.2;
+	color: var(--pf-bc-ink);
+	white-space: nowrap;
+}
+.pf-bc-hri-below { top: 100%; }
+.pf-bc-hri-top { bottom: 100%; }
+.pf-bc-vertical .pf-bc-hri {
+	writing-mode: vertical-rl;
+	top: 0;
+	bottom: 0;
+	left: auto;
+	right: 100%;
+}
+/* Something in the source that may keep it from printing (see AfpdsBarcode.warning) */
+.pf-bc-warning {
+	position: absolute;
+	top: -0.6em;
+	right: -0.6em;
+	font-family: sans-serif;
+	font-size: 0.8em;
+	line-height: 1;
+}
