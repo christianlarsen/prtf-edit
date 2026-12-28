@@ -201,6 +201,10 @@ suite('AFPDS: FONT', () => {
 	test('its identifier and point size are read; a known one has its typeface', () => {
 		assert.deepStrictEqual(findFont(attribute('FONT(2305 (*POINTSIZE 8))')), { fgid: 2305, pointSize: 8, typeface: { family: 'sans', bold: true } });
 		assert.deepStrictEqual(findFont(attribute('FONT(2304 (*POINTSIZE 9.5 7))')), { fgid: 2304, pointSize: 9.5, typeface: { family: 'sans' } });
+		// Times New Roman: roman, bold, italic and bold italic
+		assert.deepStrictEqual([2308, 2309, 2310, 2311].map(fgid => findFont(attribute(`FONT(${fgid})`))?.typeface), [
+			{ family: 'serif' }, { family: 'serif', bold: true }, { family: 'serif', italic: true }, { family: 'serif', bold: true, italic: true }
+		]);
 		assert.deepStrictEqual(findFont(attribute('FONT(99999)')), { fgid: 99999, pointSize: undefined, typeface: undefined });
 		assert.deepStrictEqual(findFont(attribute('FONT(99999 (*POINTSIZE 7))'))?.pointSize, 7);
 		assert.strictEqual(findFont(attribute('FONT(*VECTOR)')), undefined);
