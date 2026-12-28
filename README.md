@@ -176,9 +176,10 @@ This extension is under active development — some DDS keywords aren't supporte
 See the full changelog [here](./CHANGELOG.md).
 
 ### Latest
-**1.1.2** - 2026-12-21
-- Fixed: a `REFFLD` on its own line under its field, as STRRLU writes it, names the referenced file, so the field resolves from the IBM i.
-- Fixed: a "+n" after a field with `EDTCDE` or `EDTWRD` on its own line counts from the field's edited width.
+**1.2.0** - 2026-12-28
+- Added: images, page segments and overlays (`AFPRSC`, `PAGSEG`, `OVERLAY`) are shown as a box where they print, with their type, name and size.
+- Added: bar codes (`BARCODE`) are drawn where they print: bars for the linear codes, with their text, and the look of a QR Code, Data Matrix, PDF417 or MaxiCode, at the size in the source or an approximate one.
+- Fixed: `FONT` 2309, 2310 and 2311 are drawn as Times New Roman bold, italic and bold italic.
 
 ---
 
