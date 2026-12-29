@@ -1,0 +1,23 @@
+     A* Bar codes and resources of an AFPDS label
+     A          R LABEL
+     A                                  2  4'CODE128'
+     A            ORDERNO       10A  O  3  4BARCODE(CODE128 3 +
+     A                                      (*SWIDTH 2.5))
+     A                                  2 45'EAN13'
+     A            EANCODE       12S 0O  3 45BARCODE(EAN13 3)
+     A                                  9  4'QRCODE'
+     A            WEBLINK       25A  O 10  4BARCODE(QRCODE 1 X'02' +
+     A                                      (*SWIDTH 1.2) +
+     A                                      (*QRCODE 4 1 *TRIM))
+     A                                  9 26'DATAMATRIX'
+     A            LOTDATA       20A  O 10 26BARCODE(DATAMATRIX 1 +
+     A                                      (*DATAMATRIX 24 24))
+     A                                  9 45'PDF417'
+     A            SHIPDATA      40A  O 10 45BARCODE(PDF417 1 +
+     A                                      (*PDF417 5 *MIN 2))
+     A          R IMAGES
+     A                                      AFPRSC('logo.jpg' *JFIF +
+     A                                      0.50 0.50 (*SIZE 2.00 1.00) +
+     A                                      (*PATH '/home/images'))
+     A                                      PAGSEG(MYLIB/SIGNATURE 0.50 4.50)
+     A                                      OVERLAY(MYLIB/WATERMARK 2.00 2.50)

@@ -1,0 +1,8 @@
+     A* A record that mixes both ways of placing: CRTPRTF rejects it
+     A          R HEADING
+     A                                  1  1'SALES REPORT'
+     A                                  1 60'Page:'
+     A                                  1 66PAGNBR
+     A                                     1'Customer'
+     A                                      SPACEB(2)
+     A                                    30'Amount'

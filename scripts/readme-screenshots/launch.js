@@ -1,6 +1,7 @@
 // Starts a test VS Code with the extension (from out/) and runs suite.js in it, which photographs
 // the window for each scene of scenes.json. Everything it needs (profile, extensions, captures)
-// goes in .work/, which isn't committed.
+// goes in .work/, which isn't committed. SUITE=path/to/suite.js runs another one in its place, and
+// SOURCES=folder opens that one: the manual's screenshots (../manual-screenshots) are made with them.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -33,8 +34,8 @@ async function main() {
     await runTests({
         vscodeExecutablePath: vscodeExecutable,
         extensionDevelopmentPath: repo,
-        extensionTestsPath: path.join(here, 'suite.js'),
-        launchArgs: [path.join(here, 'sources'), '--extensions-dir', extensionsDir, '--user-data-dir', userDataDir]
+        extensionTestsPath: process.env.SUITE || path.join(here, 'suite.js'),
+        launchArgs: [process.env.SOURCES || path.join(here, 'sources'), '--extensions-dir', extensionsDir, '--user-data-dir', userDataDir]
     });
 }
 
