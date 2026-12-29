@@ -1,0 +1,45 @@
+---
+title: Printer File DDS Edit
+description: Edit IBM i DDS printer files visually, inside VS Code. See the page you're changing as you change it.
+template: splash
+hero:
+  title: Printer File DDS Edit
+  tagline: See the page you're changing as you change it. A visual editor for IBM i DDS printer files, inside VS Code.
+  image:
+    file: ../../assets/prtf-icon.svg
+  actions:
+    - text: Quick Start
+      link: /prtf-edit/quickstart/
+      icon: right-arrow
+      variant: primary
+    - text: Install
+      link: /prtf-edit/install/
+      variant: minimal
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+**PRTF-edit** turns DDS printer-file editing into a visual, live experience: you change the page itself, instead of guessing until you compile and print.
+
+![The structure tree, the source and the page preview of an invoice header, side by side](/prtf-edit/screenshots/overview.png)
+
+## Why PRTF-edit?
+
+Starting with IBM i 7.6, IBM has withdrawn the **Report Layout Utility (STRRLU)** ([planning an upgrade to IBM i 7.6](https://www.ibm.com/support/pages/planning-upgrade-ibm-i-76-software)). Your printer files still compile and still print; what's gone is the tool to change them.
+
+PRTF-edit shows the page next to its source and keeps both in sync. Drag a field on the page and the source changes; type in the source and the page redraws. It doesn't replace the compiler: you still create the printer file with `CRTPRTF`.
+
+On an AFPDS page, each field is drawn in its own [font](/prtf-edit/guides/attributes/#font) and size:
+
+![A source with nine constants, each with its FONT, and the page with each one drawn in its typeface and size](/prtf-edit/screenshots/preview-fonts.png)
+
+## What's in this manual
+
+<CardGrid>
+	<LinkCard title="Quick Start" href="/prtf-edit/quickstart/" description="From opening a printer file to moving your first field." />
+	<LinkCard title="Common Changes" href="/prtf-edit/common-changes/" description="Move a total, add a column, widen an amount: the usual requests, step by step." />
+	<LinkCard title="Page Preview" href="/prtf-edit/guides/page-preview/" description="What the page shows, and everything you can do on it." />
+	<LinkCard title="Several Records at Once" href="/prtf-edit/guides/several-records/" description="Line up headings with detail lines, and see the whole report with its page breaks." />
+	<LinkCard title="Position and Spacing" href="/prtf-edit/guides/spacing/" description="Line numbers or SKIPB, SPACEB, SPACEA and SKIPA: how each record places what it prints." />
+	<LinkCard title="AFPDS" href="/prtf-edit/guides/afpds/" description="Boxes, lines, POSITION, fonts, bar codes and images." />
+</CardGrid>

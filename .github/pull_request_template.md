@@ -13,5 +13,6 @@
 - [ ] Compiles with `npm run compile`, and `npm test` passes
 - [ ] `CHANGELOG.md`: a line under `## [Unreleased]`
 - [ ] `README.md` updated, if the change is visible to users
+- [ ] Manual (`manual/`) updated, if the change is visible to users
 - [ ] Tried in VS Code with **Run Extension**
 - [ ] No version bump (that happens in the release PR)

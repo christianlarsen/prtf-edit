@@ -7,6 +7,8 @@
 
 **PRTF-edit** turns DDS printer-file editing into a visual, live experience right inside VS Code — see the page you're changing as you change it, instead of guessing until you compile and print.
 
+> 📖 **New here? Start with the [Quick Start](https://christianlarsen.github.io/prtf-edit/quickstart/)**, a few minutes from opening a printer file to moving your first field. Everything else is in the **[full manual](https://christianlarsen.github.io/prtf-edit/)**.
+
 ![PRTF-edit: the structure tree, the source and the page-layout preview of an invoice header, side by side](assets/screenshots/overview.png)
 
 ---
@@ -56,7 +58,7 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
   - What's placed with `POSITION` is drawn in its `FONT` (its own, else its record's): at its `*POINTSIZE`, in its typeface when the preview knows its identifier (Helvetica, Times, Courier, Gothic... from IBM's font table; e.g. `2305` is Helvetica Bold). A uniformly spaced font prints at its pitch, whatever point size is asked. Any other identifier is drawn in the page's font, at its point size.
   - On a page whose device type prints with fonts (`*AFPDS`, `*AFPDSLINE`, `*IPDS`), fields and constants with a Line and Position are drawn in their `FONT` too, from their first column on their line, so the page looks as it prints. Lines stay as far apart as the LPI puts them, and each item keeps its columns for selecting and dragging. A field (its text is a placeholder, "OOOO") is cut at the room it has; a field placed with `POSITION`, at about its length in its own font. On any other device type (`*SCS`...), everything is drawn in the page's font, as before.
   - A `BOX`, `LINE` or `POSITION` that takes a measure from a program field (`&FIELD`, set by the program when it runs) is drawn with an example value. "📐 Program values: &TOP 1 (example), ..." above the page shows each field's value (marked while any is an example). Click it, or "Program values..." in the record's "⋮ Actions", to give each field the value the program would set: it's kept for the source in VS Code, by field name, so every record using it gets it.
-  - A record using an AFPDS-only keyword the preview can't draw yet (`GDF`, `OVERLAY`, `PAGSEG`, `AFPRSC`, `BARCODE` — see **To Do** below) shows a warning banner instead of rendering as if that content weren't there. Whatever the preview does understand in the same record still renders underneath.
+  - A record with something from AFPDS the preview can't draw — `GDF` graphics (see **To Do** below), or another of these keywords with values it can't read — shows a warning banner naming the keyword, instead of rendering as if that content weren't there. Whatever the preview does understand in the same record still renders underneath.
 
 **Indicators**
   - "Indicators" turns indicators on and off, to see which fields, constants and keywords print — including how a conditioned `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA` shifts everything printed after it, and indicators used only on a record- or file-level keyword. Only shown when the record uses indicators.
@@ -92,6 +94,8 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
   - "🗖 Focus" hides the source editor, to concentrate on the preview.
   - "🔍 Fit to Screen" scales the whole page into view, and a **Zoom** box (5–200%, in steps of 5) picks the scale yourself.
 
+📖 Manual: [Page preview](https://christianlarsen.github.io/prtf-edit/guides/page-preview/) · [Page setup](https://christianlarsen.github.io/prtf-edit/guides/page-setup/) · [Several records at once](https://christianlarsen.github.io/prtf-edit/guides/several-records/) · [AFPDS](https://christianlarsen.github.io/prtf-edit/guides/afpds/) · [Bar codes and images](https://christianlarsen.github.io/prtf-edit/guides/barcodes-images/)
+
 ### 🧭 Structure tree
   - A **PRTF Structure** view in the Activity Bar lists the file, its records, and each record's fields and constants, kept in sync as you type.
   - The **File** node shows the source member's own name and its file-level attributes.
@@ -120,6 +124,8 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
   - Condition a field, constant or keyword — a record's own attribute included — on up to 9 ANDed indicators, or add an OR'd alternative. The continuation lines are written for you.
   - Copying a field or constant with its own `SKIPB`/`SPACEB`/`SPACEA`/`SKIPA` asks whether to bring that spacing along, since it describes where the item sits relative to what's before it.
 
+📖 Manual: [Structure tree](https://christianlarsen.github.io/prtf-edit/guides/structure-tree/) · [Records](https://christianlarsen.github.io/prtf-edit/guides/records/) · [Fields](https://christianlarsen.github.io/prtf-edit/guides/fields/) · [Constants](https://christianlarsen.github.io/prtf-edit/guides/constants/) · [Position and spacing](https://christianlarsen.github.io/prtf-edit/guides/spacing/) · [Attributes](https://christianlarsen.github.io/prtf-edit/guides/attributes/) · [Indicators](https://christianlarsen.github.io/prtf-edit/guides/indicators/)
+
 ### ✅ Help while editing the source
   - The **Problems** panel flags a record that mixes an explicit Line with `SPACEA`/`SPACEB`/`SKIPA`/`SKIPB` — DDS doesn't allow both positioning styles in the same record — before you compile.
 
@@ -127,6 +133,8 @@ PRTF-edit doesn't replace your compiler — it closes the gap between writing DD
   - A field with `R` in position 29 takes its type, length and decimals from another field (`REFFLD`, or the file's `REF`). Until it's resolved, the preview draws it as a one-character marker and the tree and status bar show it as pending.
   - Resolve one from the tree, or all at once from "N referenced fields pending" in the status bar or the preview: from a field earlier in the same source (`*SRC`), or from the connected IBM i's database, in library-list order.
   - What the source overrides — a new length, "+2", another type — is applied on top, and what follows it with "+n" moves to its real end.
+
+📖 Manual: [Referenced fields](https://christianlarsen.github.io/prtf-edit/guides/referenced-fields/)
 
 ### 🔗 With a connection to IBM i
 Through the [Code for i](https://marketplace.visualstudio.com/items?itemName=HalcyonTechLtd.code-for-ibmi) extension:
@@ -139,6 +147,8 @@ Through the [Code for i](https://marketplace.visualstudio.com/items?itemName=Hal
   - Whether the spacing indicator always shows.
   - Kept across sessions.
 
+📖 Manual: [Configuration](https://christianlarsen.github.io/prtf-edit/guides/configuration/)
+
 ---
 
 ## 🚀 How to Use
@@ -147,6 +157,8 @@ Through the [Code for i](https://marketplace.visualstudio.com/items?itemName=Hal
 2. Click the **PRTF Structure** icon in the Activity Bar.
 3. The **Definition** view appears automatically, showing the file, its records, fields, and constants.
 4. Click any item to jump to it in the source, or use the preview icon on a record to open its **Page-Layout Preview**.
+
+The **[Quick Start](https://christianlarsen.github.io/prtf-edit/quickstart/)** walks you through it with screenshots.
 
 ---
 
@@ -165,7 +177,7 @@ This extension is under active development — some DDS keywords aren't supporte
 
 ## 📝 To Do
 
-- Wider keyword coverage — most of what's left is the large AFPDS-only graphics/resource surface (`AFPRSC`, `GDF`, `OVERLAY`, `PAGSEG`, fonts, barcodes, DBCS), coming a step at a time.
+- Wider AFPDS coverage, a step at a time: drawing `GDF` graphics, changing `AFPRSC`, `PAGSEG`, `OVERLAY` and `BARCODE` from the menus (they're drawn, but edited in the source for now), and DBCS.
 - Remaining printer-control keywords not yet editable from the tree: `PRTQLTY`, `LPI`, `CPI`, `DUPLEX`, `DRAWER`, `OUTBIN`, `CDEFNT`, `CHRSIZ`, `DFNCHR`, `FNTCHRSET`, `FONTNAME`, `CCSID`, and a handful of others.
 - Bug fixes as they turn up.
 - Many new features to come!

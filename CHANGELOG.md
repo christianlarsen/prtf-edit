@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **[A manual](https://christianlarsen.github.io/prtf-edit/)**, with a quick start, the usual changes step by step, and a guide with screenshots for each feature.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

@@ -1,0 +1,41 @@
+     A* An AFPDS form: boxes and lines, fields placed with POSITION, in their FONT
+     A          R FORM
+     A                                      BOX(0.50 0.50 1.60 8.00 *MEDIUM)
+     A                                      BOX(1.90 0.50 5.00 8.00 *NARROW)
+     A                                      LINE(2.25 0.50 7.50 *HRZ *NARROW)
+     A                                      LINE(1.90 5.50 3.10 *VRT *NARROW)
+     A                                      BOX(5.20 5.50 5.70 8.00 *WIDE +
+     A                                      (*COLOR BLU))
+     A          R FORMTXT
+     A                                      FONT(2304 (*POINTSIZE 10))
+     A            *NONE
+     A                                      'Delivery Note'
+     A                                      POSITION(1.15 0.70)
+     A                                      FONT(2305 (*POINTSIZE 22))
+     A            CUSTNAME      30A  O      POSITION(0.90 4.60)
+     A                                      FONT(2305 (*POINTSIZE 11))
+     A            CUSTADDR      30A  O      POSITION(1.15 4.60)
+     A            *NONE
+     A                                      'Description'
+     A                                      POSITION(2.13 0.65)
+     A                                      FONT(2305 (*POINTSIZE 10))
+     A            *NONE
+     A                                      'Amount'
+     A                                      POSITION(2.13 5.65)
+     A                                      FONT(2305 (*POINTSIZE 10))
+     A            DESCR         30A  O      POSITION(2.55 0.65)
+     A            AMOUNT         9S 2O      POSITION(2.55 5.65)
+     A                                      EDTCDE(J)
+     A            *NONE
+     A                                      'Total'
+     A                                      POSITION(5.52 5.65)
+     A                                      FONT(2305 (*POINTSIZE 12))
+     A            TOTAL          9S 2O      POSITION(5.52 6.40)
+     A                                      FONT(2305 (*POINTSIZE 12))
+     A                                      EDTCDE(J)
+     A          R FREEBOX
+     A                                      BOX(&TOP 0.50 &BOTTOM 8.00 *NARROW)
+     A            NOTES         50A  O      POSITION(&NOTEROW 0.70)
+     A            TOP            5S 3P
+     A            BOTTOM         5S 3P
+     A            NOTEROW        5S 3P

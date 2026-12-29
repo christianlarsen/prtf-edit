@@ -1,0 +1,18 @@
+     A                                      REF(CUSTOMER)
+     A          R HEADER
+     A                                      SKIPB(3)
+     A            AMOUNT         9S 2O     1
+     A                                      EDTCDE(J)
+     A                                    +2'Amount'
+     A          R DETAIL
+     A                                      SPACEA(1)
+     A            TOTAL     R   +2   O     1
+     A                                      EDTCDE(J)
+     A                                      REFFLD(AMOUNT *SRC)
+     A                                    +2'Total, two digits longer'
+     A            CUSTNAME  R        O     1
+     A                                      SPACEB(1)
+     A                                    +2'Name, from the customer file'
+     A            CITY      R        O     1
+     A                                      SPACEB(1)
+     A                                    +2'City, from the customer file'

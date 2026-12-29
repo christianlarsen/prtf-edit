@@ -143,13 +143,11 @@ export function findTextKeyword(attributes: PrtfAttribute[] | undefined): string
 };
 
 /**
- * DDS printer-file keywords this extension doesn't understand yet — the AFPDS-only graphics/
- * resource surface the README's own "To Do" already calls out as out of scope for now. The
- * preview has no way to draw what these actually describe (a BOX/LINE shape, a barcode symbol, a
- * PAGSEG/OVERLAY resource, an AFPRSC reference, explicit AFP POSITIONing) — silently rendering the
- * record as if they weren't there would be misleading rather than merely incomplete, the same
- * reasoning RLU itself acts on when it refuses to lay out a record like this at all ("Formato de
- * Registro AFPDS").
+ * The AFPDS-only keywords the preview may be unable to draw. Only GDF never is; the others are
+ * drawn, unless one has values that can't be read. The preview takes out of this list what it did
+ * draw, and names the rest in a warning: silently rendering the record as if they weren't there
+ * would be misleading rather than merely incomplete, the same reasoning RLU itself acts on when it
+ * refuses to lay out a record like this at all ("Formato de Registro AFPDS").
  */
 export const UNSUPPORTED_AFPDS_KEYWORDS = ['AFPRSC', 'BOX', 'LINE', 'GDF', 'OVERLAY', 'PAGSEG', 'POSITION', 'BARCODE'] as const;
 

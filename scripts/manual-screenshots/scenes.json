@@ -1,0 +1,46 @@
+[
+  { "name": "overview", "record": "INVHDR", "cursorLine": 2, "preview": true, "sourceShare": 0.47, "zoom": 45, "crop": [0, 0, 1, 0.62] },
+
+  { "name": "ui-tree", "record": "TOTAL", "element": "TOTDUE", "crop": [0, 0.03, 0.24, 0.75] },
+  { "name": "ui-codelens", "record": "INVHDR", "cursorLine": 1, "crop": [0.24, 0.03, 0.75, 0.3] },
+
+  { "name": "preview-toolbar", "record": "TOTAL", "preview": true, "select": "TOTDUE", "sourceShare": 0.3, "zoom": 90, "crop": [0.468, 0.03, 1, 0.42] },
+  { "name": "preview-selection", "record": "TOTAL", "preview": true, "select": "TOTDUE", "sourceShare": 0.47, "zoom": 45, "crop": [0.24, 0.03, 1, 0.85] },
+  { "name": "preview-ruler", "record": "INVHDR", "preview": true, "messages": [{ "type": "toggleRuler" }], "sourceShare": 0.3, "zoom": 65, "crop": [0.468, 0.03, 1, 0.6] },
+  { "name": "preview-indicators", "record": "INVHDR", "preview": true, "messages": [{ "type": "setIndicatorsEnabled", "enabled": true }, { "type": "toggleIndicator", "number": 50 }], "sourceShare": 0.3, "zoom": 65, "crop": [0.468, 0.03, 1, 0.6] },
+  { "name": "preview-overlay", "record": "DETAIL", "preview": true, "messages": [{ "type": "setOverlay", "recordName": "COLHDR" }], "sourceShare": 0.3, "zoom": 65, "crop": [0.468, 0.03, 1, 0.6] },
+  { "name": "preview-compose", "record": "INVHDR", "preview": true, "messages": [{ "type": "setSequence", "items": [
+      { "recordName": "INVHDR", "repeat": 1, "repeatOnPageBreak": true },
+      { "recordName": "COLHDR", "repeat": 1, "repeatOnPageBreak": true },
+      { "recordName": "DETAIL", "repeat": 12, "repeatOnPageBreak": false },
+      { "recordName": "TOTAL", "repeat": 1, "repeatOnPageBreak": false }
+    ] }], "sourceShare": 0.25, "zoom": 60, "crop": [0.432, 0.03, 1, 1] },
+
+  { "name": "ui-actions-field", "record": "INVHDR", "preview": true, "sourceShare": 0.3, "zoom": 65, "select": "CUSTNO", "action": "CUSTNO", "crop": [0.24, 0, 1, 0.6] },
+  { "name": "ui-actions-record", "record": "TOTAL", "preview": true, "sourceShare": 0.3, "zoom": 65, "action": true, "crop": [0.24, 0, 1, 0.6] },
+  { "name": "ui-page-setup", "record": "INVHDR", "preview": true, "sourceShare": 0.3, "zoom": 65, "open": { "type": "openPageSetup" }, "crop": [0.24, 0, 1, 0.6] },
+
+  { "name": "ui-edit-field", "record": "TOTAL", "element": "TOTDUE", "command": "edit-field", "crop": [0, 0, 0.75, 0.5] },
+  { "name": "ui-edit-text", "record": "TOTAL", "element": "'TOTAL DUE", "command": "edit-constant-text", "crop": [0, 0, 0.75, 0.5] },
+  { "name": "ui-fill-width", "record": "COLHDR", "element": "'  QTY", "command": "fill-constant", "crop": [0, 0, 0.75, 0.6] },
+  { "name": "ui-attributes", "record": "TOTAL", "element": "TOTDUE", "command": "edit-attributes", "crop": [0, 0, 0.75, 0.5] },
+  { "name": "ui-edit-codes", "record": "TOTAL", "element": "TOTDUE", "editAttribute": "EDTCDE", "crop": [0, 0, 0.75, 0.6] },
+  { "name": "ui-colors", "record": "TOTAL", "element": "'PAID", "editAttribute": "COLOR", "crop": [0, 0, 0.75, 0.5] },
+  { "name": "ui-spacing", "record": "TOTAL", "command": "edit-record-spacing", "crop": [0, 0, 0.75, 0.5] },
+  { "name": "ui-indicators", "record": "INVHDR", "element": "'DUPLICATE", "command": "edit-indicators", "crop": [0, 0, 0.75, 0.5] },
+  { "name": "ui-new-record", "record": "INVHDR", "command": "add-record", "crop": [0, 0, 0.75, 0.4] },
+
+  { "name": "ui-configuration", "record": "INVHDR", "command": "configure-preview", "await": true, "crop": [0.62, 0.03, 1, 1] },
+  { "name": "ui-problems", "file": "demo-mixed.prtf", "record": "HEADING", "panel": "workbench.actions.view.problems", "crop": [0.24, 0.03, 1, 1] },
+
+  { "name": "preview-referenced", "file": "demo-refs.prtf", "record": "DETAIL", "preview": true, "sourceShare": 0.47, "zoom": 65, "crop": [0, 0.03, 1, 0.5] },
+
+  { "name": "preview-fonts", "file": "demo-fonts.prtf", "record": "FONTS", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 33, "cols": 55, "overflow": 30, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "sourceShare": 0.59, "zoom": 76, "crop": [0.24, 0.041, 1, 0.965] },
+
+  { "name": "afpds-form", "file": "demo-form.prtf", "record": "FORMTXT", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 66, "cols": 85, "overflow": 60, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "messages": [{ "type": "setOverlay", "recordName": "FORM" }], "sourceShare": 0.42, "zoom": 65, "crop": [0.24, 0.03, 1, 0.8] },
+  { "name": "afpds-boxes", "file": "demo-form.prtf", "record": "FORM", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 66, "cols": 85, "overflow": 60, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "sourceShare": 0.3, "zoom": 80, "shapes": true, "crop": [0.24, 0, 1, 0.7] },
+  { "name": "afpds-edit-box", "file": "demo-form.prtf", "record": "FORM", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 66, "cols": 85, "overflow": 60, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "sourceShare": 0.3, "zoom": 80, "shape": "BOX", "crop": [0.24, 0, 1, 0.7] },
+  { "name": "afpds-program-values", "file": "demo-form.prtf", "record": "FREEBOX", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 66, "cols": 85, "overflow": 60, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "sourceShare": 0.3, "zoom": 80, "programValues": { "TOP": 1, "BOTTOM": 2 }, "open": { "type": "openProgramValues" }, "crop": [0.24, 0, 1, 0.6] },
+  { "name": "afpds-barcodes", "file": "demo-barcode.prtf", "record": "LABEL", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 66, "cols": 85, "overflow": 60, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "sourceShare": 0.42, "zoom": 80, "crop": [0.24, 0.03, 1, 0.75] },
+  { "name": "afpds-images", "file": "demo-barcode.prtf", "record": "IMAGES", "preview": true, "pageSetup": { "devtype": "*AFPDS", "rows": 66, "cols": 85, "overflow": 60, "lpi": 6, "cpi": 10, "uom": "*INCH" }, "sourceShare": 0.42, "zoom": 80, "crop": [0.24, 0.03, 1, 0.75] }
+]

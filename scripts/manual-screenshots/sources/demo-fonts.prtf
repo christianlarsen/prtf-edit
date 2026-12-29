@@ -1,0 +1,38 @@
+     A* Several fonts on one page
+     A          R FONTS
+     A            *NONE
+     A                                      'Helvetica, 24 points'
+     A                                      POSITION(0.75 0.50)
+     A                                      FONT(2304 (*POINTSIZE 24))
+     A            *NONE
+     A                                      'Helvetica bold, 18 points'
+     A                                      POSITION(1.25 0.50)
+     A                                      FONT(2305 (*POINTSIZE 18))
+     A            *NONE
+     A                                      'Helvetica italic, 14 points'
+     A                                      POSITION(1.75 0.50)
+     A                                      FONT(2306 (*POINTSIZE 14))
+     A            *NONE
+     A                                      'Times, 24 points'
+     A                                      POSITION(2.25 0.50)
+     A                                      FONT(2308 (*POINTSIZE 24))
+     A            *NONE
+     A                                      'Times bold, 18 points'
+     A                                      POSITION(2.75 0.50)
+     A                                      FONT(2309 (*POINTSIZE 18))
+     A            *NONE
+     A                                      'Times bold italic, 14 points'
+     A                                      POSITION(3.25 0.50)
+     A                                      FONT(2311 (*POINTSIZE 14))
+     A            *NONE
+     A                                      'Courier, 14 points'
+     A                                      POSITION(3.75 0.50)
+     A                                      FONT(416 (*POINTSIZE 14))
+     A            *NONE
+     A                                      '10 characters per inch'
+     A                                      POSITION(4.25 0.50)
+     A                                      FONT(11)
+     A            *NONE
+     A                                      '15 characters per inch'
+     A                                      POSITION(4.75 0.50)
+     A                                      FONT(222)
